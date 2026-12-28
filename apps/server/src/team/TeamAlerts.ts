@@ -56,10 +56,7 @@ const REASONS = {
   done: "",
 } as const;
 
-function teamAlertMessage(
-  board: TeamBoardData,
-  alerts: ReturnType<typeof teamAlerts>,
-): string {
+function teamAlertMessage(board: TeamBoardData, alerts: ReturnType<typeof teamAlerts>): string {
   return [
     `[Team workspace] New on the "${board.name}" board, waiting on ${board.viewer}:`,
     ...alerts.map(({ issue, event }) =>
