@@ -13,7 +13,9 @@ export function applyForkIdentity(buildConfig: Record<string, unknown>): void {
   buildConfig.artifactName = "Dream-Code-${version}-${arch}.${ext}";
   // The app looks here for newer builds. Left out, it never updates itself.
   const updateUrl = process.env.DREAM_CODE_UPDATE_URL;
-  buildConfig.publish = updateUrl ? [{ provider: "generic", url: updateUrl }] : null;
+  buildConfig.publish = updateUrl
+    ? [{ provider: "generic", url: updateUrl, channel: "latest" }]
+    : null;
   delete buildConfig.appImage;
   buildConfig.linux = {
     ...linux,
