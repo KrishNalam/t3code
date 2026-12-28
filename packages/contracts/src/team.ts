@@ -1,5 +1,7 @@
 import * as Schema from "effect/Schema";
 
+import { EnvironmentId, ThreadId } from "./baseSchemas.ts";
+
 export const TeamIssueStatus = Schema.Literals([
   "open",
   "assigned",
@@ -56,8 +58,17 @@ export const TeamBoard = Schema.Struct({
 });
 export type TeamBoard = typeof TeamBoard.Type;
 
-/** `board` is null when this account is on no team. */
-export const TeamBoardResult = Schema.Struct({ board: Schema.NullOr(TeamBoard) });
+export const TeamAlertThread = Schema.Struct({ environmentId: EnvironmentId, threadId: ThreadId });
+export type TeamAlertThread = typeof TeamAlertThread.Type;
+
+export const TeamBoardResult = Schema.Struct({
+  /** Null when this account is on no team. */
+  board: Schema.NullOr(TeamBoard),
+  /** The conversation told about issues that start waiting on the viewer. */
+  alertThread: Schema.NullOr(TeamAlertThread),
+  /** Environments on this machine, whose conversations can be told. */
+  alertEnvironmentIds: Schema.Array(EnvironmentId),
+});
 export type TeamBoardResult = typeof TeamBoardResult.Type;
 
 export const TeamIssueCreateInput = Schema.Struct({
@@ -75,14 +86,22 @@ export const TeamIssueActInput = Schema.Struct({
 });
 export type TeamIssueActInput = typeof TeamIssueActInput.Type;
 
+export const TeamAlertThreadInput = Schema.Struct({ thread: Schema.NullOr(TeamAlertThread) });
+export type TeamAlertThreadInput = typeof TeamAlertThreadInput.Type;
+
 /** The board tool refused or could not run. */
 export class TeamBoardError extends Schema.TaggedError<TeamBoardError>()("TeamBoardError", {
-  reason: Schema.Literals(["unavailable", "refused"]),
+  reason: Schema.Literals(["unavailable", "refused", "threadUnreachable"]),
   cause: Schema.optional(Schema.Defect()),
 }) {
   override get message(): string {
-    return this.reason === "refused"
-      ? "The team board refused this change. Someone may have changed the issue first."
-      : "The team board could not be reached.";
+    switch (this.reason) {
+      case "refused":
+        return "The team board refused this change. Someone may have changed the issue first.";
+      case "threadUnreachable":
+        return "That conversation could not be reached.";
+      case "unavailable":
+        return "The team board could not be reached.";
+    }
   }
 }

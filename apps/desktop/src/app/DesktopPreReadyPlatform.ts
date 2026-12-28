@@ -24,6 +24,7 @@ import {
   renderUrlHandlerDesktopEntry,
   replacedVersionedAppImagePath,
 } from "./DesktopLinuxUrlHandler.ts";
+import { isForkBuild } from "./forkIdentity.ts";
 import { resolveDesktopBaseDir } from "./DesktopStatePaths.ts";
 import * as ElectronProtocol from "../electron/ElectronProtocol.ts";
 
@@ -242,6 +243,8 @@ export const make = Effect.gen(function* () {
           "utf8",
         );
       } catch {}
+      // The bundled Clerk SDK claims t3code:// links at startup; they belong to the official app.
+      if (isForkBuild()) Electron.app.setAsDefaultProtocolClient = () => false;
       // Chromium caches portal identity; set it before any asynchronous initialization.
       Electron.app.setDesktopName(linux.linuxDesktopEntryName);
       if (linux.passwordStore !== null && linuxPasswordStoreCommandLine === null) {

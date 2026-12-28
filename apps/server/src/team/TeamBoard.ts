@@ -1,6 +1,6 @@
 import {
   TeamBoardError,
-  type TeamBoardResult,
+  type TeamBoard as TeamBoardData,
   type TeamIssueActInput,
   type TeamIssueCreateInput,
 } from "@t3tools/contracts/team";
@@ -29,7 +29,8 @@ import * as ProcessRunner from "../processRunner.ts";
 export class TeamBoard extends Context.Service<
   TeamBoard,
   {
-    readonly read: Effect.Effect<TeamBoardResult, TeamBoardError>;
+    /** Null when this account is on no team, or the machine has no `box`. */
+    readonly read: Effect.Effect<TeamBoardData | null, TeamBoardError>;
     readonly create: (input: TeamIssueCreateInput) => Effect.Effect<void, TeamBoardError>;
     readonly act: (input: TeamIssueActInput) => Effect.Effect<void, TeamBoardError>;
   }
@@ -55,6 +56,8 @@ const decodeTeamList = Schema.decodeEffect(TeamList);
 const decodeTeamSummary = Schema.decodeEffect(TeamSummary);
 const decodeRawEvent = Schema.decodeOption(RawEvent);
 
+const isSpawnError = Schema.is(ProcessRunner.ProcessSpawnError);
+
 const unavailable = (cause: unknown) => new TeamBoardError({ reason: "unavailable", cause });
 
 const make = Effect.gen(function* () {
@@ -74,7 +77,13 @@ const make = Effect.gen(function* () {
   // Finding the team starts a process; the board itself is read from its file every few seconds.
   const team = yield* Effect.cachedWithTTL(
     Effect.gen(function* () {
-      const { teams } = yield* box(["ls"]).pipe(Effect.flatMap(decodeTeamList));
+      const { teams } = yield* box(["ls"]).pipe(
+        Effect.flatMap(decodeTeamList),
+        Effect.catchIf(
+          (error) => isSpawnError(error.cause),
+          () => Effect.succeed({ teams: [] }),
+        ),
+      );
       const name = teams[0];
       if (name === undefined) return null;
       const summary = yield* box(["--team", name, "summary"]).pipe(
@@ -89,16 +98,15 @@ const make = Effect.gen(function* () {
 
   const read = Effect.gen(function* () {
     const current = yield* team;
-    if (current === null) return { board: null };
+    if (current === null) return null;
     const text = yield* fileSystem.readFileString(current.file).pipe(Effect.mapError(unavailable));
     const events = text.split("\n").flatMap((line) => Option.toArray(decodeRawEvent(line)));
     const { name, viewer, members } = current;
-    return { board: { name, viewer, members, ...foldTeamBoard(events) } };
+    return { name, viewer, members, ...foldTeamBoard(events) };
   }).pipe(Effect.withSpan("TeamBoard.read"));
 
   const requireBoard = Effect.gen(function* () {
-    const { board } = yield* read;
-    return board ?? (yield* new TeamBoardError({ reason: "unavailable" }));
+    return (yield* read) ?? (yield* new TeamBoardError({ reason: "unavailable" }));
   });
 
   const create = Effect.fn("TeamBoard.create")(function* (input: TeamIssueCreateInput) {

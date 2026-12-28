@@ -14,6 +14,7 @@ import {
   useSidebarMobile,
 } from "../ui/sidebar";
 import { teamSearchFromUrl, type TeamView } from "./teamSearch";
+import { useTeamAlertPopups } from "./useTeamAlertPopups";
 import { useTeamBoard } from "./useTeamBoard";
 
 const ITEMS = [
@@ -22,10 +23,11 @@ const ITEMS = [
   { view: "activity", label: "Activity", icon: ActivityIcon },
 ] as const satisfies readonly { view: TeamView; label: string; icon: unknown }[];
 
-export function SidebarTeamSection() {
+export function SidebarTeamSection({ hidden }: { hidden: boolean }) {
   const navigate = useNavigate();
   const { isMobile, setOpenMobile } = useSidebarMobile();
-  const board = useTeamBoard().query.data?.board;
+  const board = useTeamBoard().query.data?.board ?? null;
+  useTeamAlertPopups(board);
   const [expanded, setExpanded] = useLocalStorage("t3code.teamSection", true, Schema.Boolean);
   const activeView = useLocation({
     select: ({ pathname, search }) =>
@@ -37,6 +39,7 @@ export function SidebarTeamSection() {
         issues: board.issues.filter((issue) => issue.status !== "done").length,
       }
     : {};
+  if (hidden) return null;
   return (
     <SidebarGroup className="shrink-0">
       <CollapsibleSectionHeader expanded={expanded} onClick={() => setExpanded(!expanded)}>

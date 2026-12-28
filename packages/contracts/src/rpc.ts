@@ -450,6 +450,7 @@ import {
   ProviderConsumeResetCreditResult,
 } from "./providerUsageLimits.ts";
 import {
+  TeamAlertThreadInput,
   TeamBoardError,
   TeamBoardResult,
   TeamIssueActInput,
@@ -790,6 +791,7 @@ export const WS_METHODS = {
   teamBoard: "team.board",
   teamIssueCreate: "team.issueCreate",
   teamIssueAct: "team.issueAct",
+  teamSetAlertThread: "team.setAlertThread",
   issuesList: "issues.list",
   issuesDetail: "issues.detail",
   issuesSummaries: "issues.summaries",
@@ -1388,6 +1390,11 @@ const WsTeamIssueCreateRpc = Rpc.make(WS_METHODS.teamIssueCreate, {
 
 const WsTeamIssueActRpc = Rpc.make(WS_METHODS.teamIssueAct, {
   payload: TeamIssueActInput,
+  error: Schema.Union([EnvironmentAuthorizationError, TeamBoardError]),
+});
+
+const WsTeamSetAlertThreadRpc = Rpc.make(WS_METHODS.teamSetAlertThread, {
+  payload: TeamAlertThreadInput,
   error: Schema.Union([EnvironmentAuthorizationError, TeamBoardError]),
 });
 
@@ -2929,6 +2936,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsTeamBoardRpc,
   WsTeamIssueCreateRpc,
   WsTeamIssueActRpc,
+  WsTeamSetAlertThreadRpc,
   WsServerGetUsageSummaryRpc,
   WsServerRefreshUsageRatesRpc,
   WsServerGetWrappedHistoryRpc,

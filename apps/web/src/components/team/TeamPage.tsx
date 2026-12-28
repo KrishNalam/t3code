@@ -39,6 +39,7 @@ import { SidebarInset } from "../ui/sidebar";
 import { Textarea } from "../ui/textarea";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { TeamAlertSettings } from "./TeamAlertSettings";
 import type { TeamView } from "./teamSearch";
 import { teamEnvironment, useTeamBoard } from "./useTeamBoard";
 
@@ -106,7 +107,7 @@ export function TeamPage() {
   const view = useSearch({ from: "/_chat/team" }).view ?? "briefing";
   const [creating, setCreating] = useState(false);
   const { environmentId, query } = useTeamBoard();
-  const board = query.data?.board;
+  const board = query.data?.board ?? null;
   return (
     <SidebarInset
       {...workspaceAreaProps("team", 1)}
@@ -136,11 +137,16 @@ export function TeamPage() {
               </div>
             ) : null}
             {board && environmentId ? (
-              <BoardView board={board} environmentId={environmentId} view={view} />
+              <>
+                <BoardView board={board} environmentId={environmentId} view={view} />
+                {view === "briefing" && query.data ? (
+                  <TeamAlertSettings environmentId={environmentId} result={query.data} />
+                ) : null}
+              </>
             ) : query.error ? null : (
               <p className="text-sm text-muted-foreground">
-                {query.isSuccess
-                  ? "You aren't on a team yet. A Treehouse team's board shows up here once you're added."
+                {environmentId === null || query.isSuccess
+                  ? "No team board on your connected machines. Connect the one your Treehouse team uses in Settings, under Environments."
                   : "Loading the board…"}
               </p>
             )}

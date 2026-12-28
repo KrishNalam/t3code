@@ -3903,7 +3903,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           </SidebarGroup>
         }
       >
-        {isSearchingThreads || showRecentSearches ? null : <SidebarTeamSection />}
+        <SidebarTeamSection hidden={isSearchingThreads || showRecentSearches} />
         <SidebarGroup className="flex-1" role="presentation">
           {showRecentSearches ? (
             <>

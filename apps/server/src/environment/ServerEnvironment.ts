@@ -236,6 +236,7 @@ export const make = Effect.gen(function* () {
       pullRequests: true,
       pullRequestChecks: true,
       issues: true,
+      teamBoard: true,
       linkedThreadRefreshes: true,
       issueLinkedThreads: true,
       guestShareList: true,

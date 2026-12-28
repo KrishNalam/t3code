@@ -59,6 +59,16 @@ export function teamIssueActions(
   }
 }
 
+/** Queued issues that someone else put there, with what they did. */
+export function teamAlerts(board: TeamBoard) {
+  return teamQueue(board).flatMap((issue) => {
+    const event = board.events.find(
+      (entry) => entry.issueId === issue.id && entry.kind !== "progress",
+    );
+    return event && event.actor !== board.viewer ? [{ issue, event }] : [];
+  });
+}
+
 /** Issues waiting on the viewer. Work their agents have in hand is not. */
 export function teamQueue(board: TeamBoard): readonly TeamIssue[] {
   const { viewer } = board;
