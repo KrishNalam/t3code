@@ -86,6 +86,7 @@ import {
   SquarePenIcon,
   TextSearchIcon,
   UserPlusIcon,
+  UsersIcon,
   WorkflowIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
@@ -2052,6 +2053,18 @@ function OpenCommandPaletteDialog(props: {
       },
     });
   }
+
+  actionItems.push({
+    kind: "action",
+    value: "action:team",
+    searchTerms: ["team", "workspace", "briefing", "shared", "projects", "handoff"],
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- fork-only, see TeamPage
+    title: "Open team workspace",
+    icon: <UsersIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/team" });
+    },
+  });
 
   actionItems.push({
     kind: "action",
