@@ -1,7 +1,7 @@
 /* oxlint-disable t3code/no-untranslated-copy -- fork-only: catalog edits would conflict with every upstream sync */
-import { teamQueue } from "@t3tools/client-runtime/team-workspace";
+import { teamQueue } from "@t3tools/shared/teamBoard";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { ActivityIcon, CircleDotIcon, PackageIcon, SunIcon } from "lucide-react";
+import { ActivityIcon, CircleDotIcon, SunIcon } from "lucide-react";
 import * as Schema from "effect/Schema";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
@@ -14,28 +14,29 @@ import {
   useSidebarMobile,
 } from "../ui/sidebar";
 import { teamSearchFromUrl, type TeamView } from "./teamSearch";
-import { useTeamWorkspace } from "./useTeamWorkspace";
+import { useTeamBoard } from "./useTeamBoard";
 
 const ITEMS = [
   { view: "briefing", label: "Briefing", icon: SunIcon },
   { view: "issues", label: "Team issues", icon: CircleDotIcon },
-  { view: "projects", label: "Shared projects", icon: PackageIcon },
   { view: "activity", label: "Activity", icon: ActivityIcon },
 ] as const satisfies readonly { view: TeamView; label: string; icon: unknown }[];
 
 export function SidebarTeamSection() {
   const navigate = useNavigate();
   const { isMobile, setOpenMobile } = useSidebarMobile();
-  const [workspace] = useTeamWorkspace();
+  const board = useTeamBoard().query.data?.board;
   const [expanded, setExpanded] = useLocalStorage("t3code.teamSection", true, Schema.Boolean);
   const activeView = useLocation({
     select: ({ pathname, search }) =>
       /^\/team\/?$/.test(pathname) ? (teamSearchFromUrl(search).view ?? "briefing") : null,
   });
-  const counts: Partial<Record<TeamView, number>> = {
-    briefing: teamQueue(workspace).length,
-    issues: workspace.issues.filter((issue) => issue.status !== "done").length,
-  };
+  const counts: Partial<Record<TeamView, number>> = board
+    ? {
+        briefing: teamQueue(board).length,
+        issues: board.issues.filter((issue) => issue.status !== "done").length,
+      }
+    : {};
   return (
     <SidebarGroup className="shrink-0">
       <CollapsibleSectionHeader expanded={expanded} onClick={() => setExpanded(!expanded)}>

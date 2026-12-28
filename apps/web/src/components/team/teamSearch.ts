@@ -1,4 +1,4 @@
-const TEAM_VIEWS = ["briefing", "issues", "projects", "activity"] as const;
+const TEAM_VIEWS = ["briefing", "issues", "activity"] as const;
 export type TeamView = (typeof TEAM_VIEWS)[number];
 
 export interface TeamSearch {

@@ -449,6 +449,12 @@ import {
   ProviderConsumeResetCreditInput,
   ProviderConsumeResetCreditResult,
 } from "./providerUsageLimits.ts";
+import {
+  TeamBoardError,
+  TeamBoardResult,
+  TeamIssueActInput,
+  TeamIssueCreateInput,
+} from "./team.ts";
 import { UsagePricing, UsageReadError, UsageSummary, UsageSummaryInput } from "./usage.ts";
 import { WrappedHistory, WrappedReadError } from "./wrapped.ts";
 import {
@@ -781,6 +787,9 @@ export const WS_METHODS = {
   pullRequestsSetLabels: "pullRequests.setLabels",
 
   // Issue tracking methods
+  teamBoard: "team.board",
+  teamIssueCreate: "team.issueCreate",
+  teamIssueAct: "team.issueAct",
   issuesList: "issues.list",
   issuesDetail: "issues.detail",
   issuesSummaries: "issues.summaries",
@@ -1364,6 +1373,22 @@ const WsServerPrepareTriageRpc = Rpc.make(WS_METHODS.serverPrepareTriage, {
   payload: ServerPrepareTriageInput,
   success: ServerPrepareTriageResult,
   error: Schema.Union([ServerPrepareTriageError, EnvironmentAuthorizationError]),
+});
+
+const WsTeamBoardRpc = Rpc.make(WS_METHODS.teamBoard, {
+  payload: Schema.Struct({}),
+  success: TeamBoardResult,
+  error: Schema.Union([EnvironmentAuthorizationError, TeamBoardError]),
+});
+
+const WsTeamIssueCreateRpc = Rpc.make(WS_METHODS.teamIssueCreate, {
+  payload: TeamIssueCreateInput,
+  error: Schema.Union([EnvironmentAuthorizationError, TeamBoardError]),
+});
+
+const WsTeamIssueActRpc = Rpc.make(WS_METHODS.teamIssueAct, {
+  payload: TeamIssueActInput,
+  error: Schema.Union([EnvironmentAuthorizationError, TeamBoardError]),
 });
 
 const WsServerGetUsageSummaryRpc = Rpc.make(WS_METHODS.serverGetUsageSummary, {
@@ -2901,6 +2926,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerReportClientErrorRpc,
   WsServerListTextGeneratorModelsRpc,
   WsServerPrepareTriageRpc,
+  WsTeamBoardRpc,
+  WsTeamIssueCreateRpc,
+  WsTeamIssueActRpc,
   WsServerGetUsageSummaryRpc,
   WsServerRefreshUsageRatesRpc,
   WsServerGetWrappedHistoryRpc,
