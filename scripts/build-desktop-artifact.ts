@@ -32,6 +32,7 @@ import {
   updateReleasePackageVersions,
 } from "./update-release-package-versions.ts";
 import { applyWebBrandAssets } from "./apply-web-brand-assets.ts";
+import { applyForkIdentity, FORK_LINUX_ICON_PNG, isForkPackage } from "./lib/fork-identity.ts";
 import {
   BRAND_ASSET_PATHS,
   resolveWebAssetBrandForChannel,
@@ -3232,6 +3233,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     buildConfig.win = winConfig;
   }
 
+  if (platform === "linux" && isForkPackage()) applyForkIdentity(buildConfig);
   return buildConfig;
 });
 
@@ -4343,7 +4345,10 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     stageResourcesDir,
     {
       macIconPng: path.join(repoRoot, iconAssets.macIconPng),
-      linuxIconPng: path.join(repoRoot, iconAssets.linuxIconPng),
+      linuxIconPng: path.join(
+        repoRoot,
+        isForkPackage() ? FORK_LINUX_ICON_PNG : iconAssets.linuxIconPng,
+      ),
       windowsIconIco: path.join(repoRoot, iconAssets.windowsIconIco),
     },
     options.verbose,
