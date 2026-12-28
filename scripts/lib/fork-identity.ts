@@ -2,6 +2,9 @@ import { FORK_APP_ID, FORK_NAME } from "../../apps/desktop/src/app/forkIdentity.
 
 export const FORK_LINUX_ICON_PNG = "assets/dream/icon-1024.png";
 
+/** Set by the fork's release script, so upstream's packaging and its tests stay as they are. */
+export const isForkPackage = () => process.env.DREAM_CODE_BUILD === "1";
+
 /** Packages the Linux app under the fork's own name, so it installs beside an official T3 Code. */
 export function applyForkIdentity(buildConfig: Record<string, unknown>): void {
   const linux = buildConfig.linux as Record<string, unknown>;
