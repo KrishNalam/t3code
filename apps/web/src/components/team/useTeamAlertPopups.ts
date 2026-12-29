@@ -49,7 +49,7 @@ export function useTeamAlertPopups(board: TeamBoard | null) {
     const open = () =>
       void navigate({
         to: "/team",
-        search: { view: "briefing", ...(single ? { issue: first.issue.id } : {}) },
+        search: { view: "you", ...(single ? { issue: first.issue.id } : {}) },
       });
 
     if (

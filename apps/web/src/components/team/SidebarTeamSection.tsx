@@ -1,7 +1,7 @@
 /* oxlint-disable t3code/no-untranslated-copy -- fork-only: catalog edits would conflict with every upstream sync */
 import { teamQueue } from "@t3tools/shared/teamBoard";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { ActivityIcon, CircleDotIcon, SunIcon } from "lucide-react";
+import { BoxIcon, CircleDotIcon, HistoryIcon, InboxIcon } from "lucide-react";
 import * as Schema from "effect/Schema";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
@@ -13,14 +13,15 @@ import {
   SidebarMenuItem,
   useSidebarMobile,
 } from "../ui/sidebar";
-import { teamSearchFromUrl, type TeamView } from "./teamSearch";
+import { DEFAULT_TEAM_VIEW, teamSearchFromUrl, type TeamView } from "./teamSearch";
 import { useTeamAlertPopups } from "./useTeamAlertPopups";
 import { useTeamBoard } from "./useTeamBoard";
 
 const ITEMS = [
-  { view: "briefing", label: "Briefing", icon: SunIcon },
-  { view: "issues", label: "Team issues", icon: CircleDotIcon },
-  { view: "activity", label: "Activity", icon: ActivityIcon },
+  { view: "you", label: "For you", icon: InboxIcon },
+  { view: "issues", label: "Issues", icon: CircleDotIcon },
+  { view: "projects", label: "Projects", icon: BoxIcon },
+  { view: "updates", label: "Updates", icon: HistoryIcon },
 ] as const satisfies readonly { view: TeamView; label: string; icon: unknown }[];
 
 export function SidebarTeamSection({ hidden }: { hidden: boolean }) {
@@ -31,11 +32,11 @@ export function SidebarTeamSection({ hidden }: { hidden: boolean }) {
   const [expanded, setExpanded] = useLocalStorage("t3code.teamSection", true, Schema.Boolean);
   const activeView = useLocation({
     select: ({ pathname, search }) =>
-      /^\/team\/?$/.test(pathname) ? (teamSearchFromUrl(search).view ?? "briefing") : null,
+      /^\/team\/?$/.test(pathname) ? (teamSearchFromUrl(search).view ?? DEFAULT_TEAM_VIEW) : null,
   });
   const counts: Partial<Record<TeamView, number>> = board
     ? {
-        briefing: teamQueue(board).length,
+        you: teamQueue(board).length,
         issues: board.issues.filter((issue) => issue.status !== "done").length,
       }
     : {};

@@ -1,9 +1,11 @@
-const TEAM_VIEWS = ["briefing", "issues", "activity"] as const;
+const TEAM_VIEWS = ["you", "issues", "projects", "updates"] as const;
 export type TeamView = (typeof TEAM_VIEWS)[number];
+export const DEFAULT_TEAM_VIEW: TeamView = "you";
 
 export interface TeamSearch {
   readonly view?: TeamView;
   readonly issue?: number;
+  readonly project?: string;
 }
 
 export function teamSearchFromUrl(search: Record<string, unknown>): TeamSearch {
@@ -12,5 +14,6 @@ export function teamSearchFromUrl(search: Record<string, unknown>): TeamSearch {
   return {
     ...(view ? { view } : {}),
     ...(Number.isInteger(issue) && issue > 0 ? { issue } : {}),
+    ...(typeof search.project === "string" && search.project ? { project: search.project } : {}),
   };
 }

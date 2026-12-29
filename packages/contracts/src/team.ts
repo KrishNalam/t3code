@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import { EnvironmentId, ThreadId } from "./baseSchemas.ts";
@@ -21,6 +22,8 @@ export const TeamIssueAction = Schema.Literals([
   "pass",
   "fail",
   "reopen",
+  /** Says where the work happens. */
+  "link",
 ]);
 export type TeamIssueAction = typeof TeamIssueAction.Type;
 
@@ -29,7 +32,10 @@ export const TeamIssue = Schema.Struct({
   title: Schema.String,
   /** What has to be true for a teammate to pass it. */
   acceptance: Schema.String,
+  /** Empty for a new idea that belongs to no project yet. */
   project: Schema.String,
+  /** A branch, folder or link. Older servers omit it. */
+  workIn: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   /** People and agents are `user` or `user/agent`. */
   reporter: Schema.String,
   assignee: Schema.NullOr(Schema.String),
@@ -42,11 +48,38 @@ export const TeamEvent = Schema.Struct({
   issueId: Schema.Number,
   actor: Schema.String,
   /** `progress` is a note; `close` is a worker finishing without a check. */
-  kind: Schema.Literals(["create", "progress", "close", ...TeamIssueAction.literals]),
+  kind: Schema.Literals([
+    "create",
+    "progress",
+    "close",
+    "claim",
+    "submit",
+    "block",
+    "unblock",
+    "release",
+    "pass",
+    "fail",
+    "reopen",
+  ]),
   note: Schema.String,
   atMs: Schema.Number,
 });
 export type TeamEvent = typeof TeamEvent.Type;
+
+/** The stable version of something a member lets the team use. */
+export const TeamProject = Schema.Struct({
+  name: Schema.String,
+  /** The account that published it; only they can change it. */
+  owner: Schema.String,
+  about: Schema.String,
+  kind: Schema.String,
+  /** A repository or page, or a folder on the board's machine. */
+  link: Schema.String,
+  version: Schema.String,
+  setup: Schema.String,
+  publishedAtMs: Schema.Number,
+});
+export type TeamProject = typeof TeamProject.Type;
 
 export const TeamBoard = Schema.Struct({
   name: Schema.String,
@@ -55,6 +88,8 @@ export const TeamBoard = Schema.Struct({
   /** Newest first, like `events`. */
   issues: Schema.Array(TeamIssue),
   events: Schema.Array(TeamEvent),
+  /** By name. Older servers omit them. */
+  projects: Schema.Array(TeamProject).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
 });
 export type TeamBoard = typeof TeamBoard.Type;
 
@@ -75,6 +110,7 @@ export const TeamIssueCreateInput = Schema.Struct({
   title: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(120)),
   acceptance: Schema.String.check(Schema.isMaxLength(2_000)),
   project: Schema.String.check(Schema.isMaxLength(60)),
+  workIn: Schema.optional(Schema.String.check(Schema.isMaxLength(300))),
   assignee: Schema.NullOr(Schema.String),
 });
 export type TeamIssueCreateInput = typeof TeamIssueCreateInput.Type;
@@ -85,6 +121,21 @@ export const TeamIssueActInput = Schema.Struct({
   note: Schema.String.check(Schema.isMaxLength(2_000)),
 });
 export type TeamIssueActInput = typeof TeamIssueActInput.Type;
+
+const teamProjectName = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(60));
+
+export const TeamProjectPublishInput = Schema.Struct({
+  name: teamProjectName,
+  about: Schema.String.check(Schema.isMaxLength(200)),
+  kind: Schema.String.check(Schema.isMaxLength(40)),
+  link: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(300)),
+  version: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(60)),
+  setup: Schema.String.check(Schema.isMaxLength(2_000)),
+});
+export type TeamProjectPublishInput = typeof TeamProjectPublishInput.Type;
+
+export const TeamProjectRemoveInput = Schema.Struct({ name: teamProjectName });
+export type TeamProjectRemoveInput = typeof TeamProjectRemoveInput.Type;
 
 export const TeamAlertThreadInput = Schema.Struct({ thread: Schema.NullOr(TeamAlertThread) });
 export type TeamAlertThreadInput = typeof TeamAlertThreadInput.Type;

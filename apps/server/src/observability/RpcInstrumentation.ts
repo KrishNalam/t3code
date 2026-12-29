@@ -189,6 +189,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.teamBoard]: "team",
   [WS_METHODS.teamIssueCreate]: "team",
   [WS_METHODS.teamIssueAct]: "team",
+  [WS_METHODS.teamProjectPublish]: "team",
+  [WS_METHODS.teamProjectRemove]: "team",
   [WS_METHODS.teamSetAlertThread]: "team",
   [WS_METHODS.issuesList]: "issues",
   [WS_METHODS.issuesSummaries]: "issues",

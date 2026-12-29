@@ -1,0 +1,98 @@
+/* oxlint-disable t3code/no-untranslated-copy -- fork-only: catalog edits would conflict with every upstream sync */
+import type { TeamBoard, TeamIssueStatus } from "@t3tools/contracts/team";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { findTeamProject, teamUser } from "@t3tools/shared/teamBoard";
+import type { CSSProperties, ReactNode } from "react";
+
+import { Badge } from "../ui/badge";
+import { Label } from "../ui/label";
+
+export const STATUS = {
+  open: { label: "Open", variant: "outline" },
+  assigned: { label: "Assigned", variant: "secondary" },
+  inProgress: { label: "In progress", variant: "info" },
+  blocked: { label: "Blocked", variant: "error" },
+  review: { label: "Needs check", variant: "warning" },
+  done: { label: "Done", variant: "success" },
+} as const satisfies Record<TeamIssueStatus, { label: string; variant: string }>;
+
+export const NEW_IDEAS = "New ideas";
+
+export const displayName = (identity: string) =>
+  identity.includes("/") ? `${teamUser(identity)}'s agent` : identity;
+
+export const formatEventTime = (atMs: number) =>
+  new Date(atMs).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+export function commandError(result: Parameters<typeof squashAtomCommandFailure>[0]): string {
+  const failure = squashAtomCommandFailure(result);
+  return failure instanceof Error ? failure.message : "The change wasn't saved.";
+}
+
+/** Every project the board knows: published ones, and names that only issues use. */
+export function teamProjectNames(board: TeamBoard): readonly string[] {
+  const names = new Map<string, string>();
+  for (const { name } of board.projects) names.set(name.toLowerCase(), name);
+  for (const { project } of board.issues) {
+    if (project && !names.has(project.toLowerCase())) names.set(project.toLowerCase(), project);
+  }
+  return [...names.values()].toSorted((a, b) => a.localeCompare(b));
+}
+
+export const projectLabel = (board: TeamBoard, name: string) =>
+  findTeamProject(board.projects, name)?.name ?? name;
+
+const TAG_COLORS = ["#2563eb", "#16a34a", "#d97706", "#db2777", "#7c3aed", "#0891b2", "#dc2626"];
+
+function tagColor(name: string): string {
+  let hash = 0;
+  for (const character of name.toLowerCase()) hash = (hash * 31 + character.codePointAt(0)!) >>> 0;
+  return TAG_COLORS[hash % TAG_COLORS.length]!;
+}
+
+/** The same project always gets the same color. */
+export function ProjectTag({ name }: { name: string }) {
+  return name ? (
+    <Badge variant="label" style={{ "--label": tagColor(name) } as CSSProperties}>
+      {name}
+    </Badge>
+  ) : (
+    <Badge variant="outline">New idea</Badge>
+  );
+}
+
+/** A web address opens; a branch or folder is only shown. */
+export function LinkOrPath({ value }: { value: string }) {
+  return /^https?:\/\//i.test(value) ? (
+    <a
+      href={value}
+      target="_blank"
+      rel="noreferrer"
+      dir="ltr"
+      className="break-all underline underline-offset-2 hover:text-foreground"
+    >
+      {value.replace(/^https?:\/\//i, "")}
+    </a>
+  ) : (
+    <code dir="ltr" className="break-all text-xs">
+      {value}
+    </code>
+  );
+}
+
+export function Field({ id, label, children }: { id: string; label: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <Label htmlFor={id}>{label}</Label>
+      {children}
+    </div>
+  );
+}
+
+export function ErrorNote({ children }: { children: string | null }) {
+  return children === null ? null : (
+    <p role="alert" className="text-xs text-destructive-foreground">
+      {children}
+    </p>
+  );
+}
