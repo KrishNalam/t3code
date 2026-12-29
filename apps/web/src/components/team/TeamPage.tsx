@@ -148,14 +148,19 @@ export function TeamPage() {
                   <TeamAlertSettings environmentId={environmentId} result={query.data} />
                 ) : null}
               </>
-            ) : view === "you" ? (
-              <TeamScheduledRuns board={null} briefing={query.data?.briefing} />
-            ) : query.error ? null : (
-              <p className="text-sm text-muted-foreground">
-                {environmentId === null || query.isSuccess
-                  ? "No team board on your connected machines. Connect the one your Treehouse team uses in Settings, under Environments."
-                  : "Loading the board…"}
-              </p>
+            ) : (
+              <>
+                {view === "you" ? (
+                  <TeamScheduledRuns board={null} briefing={query.data?.briefing} />
+                ) : null}
+                {query.error ? null : (
+                  <p className="text-sm text-muted-foreground">
+                    {environmentId === null || query.isSuccess
+                      ? "No team board on your connected machines. Connect the one your Treehouse team uses in Settings, under Environments."
+                      : "Loading the board…"}
+                  </p>
+                )}
+              </>
             )}
           </div>
         </div>
