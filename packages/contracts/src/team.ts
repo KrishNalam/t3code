@@ -97,6 +97,22 @@ export const TeamAlertThread = Schema.Struct({ environmentId: EnvironmentId, thr
 export type TeamAlertThread = typeof TeamAlertThread.Type;
 
 export const TeamBoardResult = Schema.Struct({
+  briefing: Schema.optionalKey(
+    Schema.Struct({
+      applications: Schema.Array(
+        Schema.Struct({ date: Schema.String, company: Schema.String, role: Schema.String }),
+      ),
+      toApply: Schema.Array(
+        Schema.Struct({
+          company: Schema.String,
+          role: Schema.String,
+          link: Schema.NullOr(Schema.String),
+        }),
+      ),
+      hackathons: Schema.String,
+      today: Schema.String,
+    }),
+  ),
   /** Null when this account is on no team. */
   board: Schema.NullOr(TeamBoard),
   /** The conversation told about issues that start waiting on the viewer. */

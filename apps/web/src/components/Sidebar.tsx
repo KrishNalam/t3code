@@ -145,7 +145,7 @@ import {
 } from "../hooks/useThreadActions";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useProjectPin } from "../hooks/useProjectGroupUpdate";
-import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
+import { isBriefingProject, useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { registerAdvanceToNextThread } from "../advanceToNextThread";
 import { registerSettleAndAdvance, registerSnoozeAndAdvance } from "../settleAndAdvance";
@@ -1250,7 +1250,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const isSearchingThreads = threadSearchQuery.trim().length > 0;
   const showRecentSearches = searchFocused && !isSearchingThreads && recentSearches.length > 0;
   const showThreadList = !isSearchingThreads && !showRecentSearches;
-  const allThreads = useQuietThreadShells(isSearchingThreads);
+  const shells = useQuietThreadShells(isSearchingThreads);
+  const briefingKeys = new Set(
+    projects.filter(isBriefingProject).map((project) => `${project.environmentId}:${project.id}`),
+  );
+  // Search still finds the briefing's conversations.
+  const allThreads =
+    isSearchingThreads || briefingKeys.size === 0
+      ? shells
+      : shells.filter((thread) => !briefingKeys.has(`${thread.environmentId}:${thread.projectId}`));
   const threads =
     excludedEnvironmentIds.size === 0
       ? allThreads

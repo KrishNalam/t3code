@@ -93,6 +93,15 @@ export function TeamPage() {
   const [publishing, setPublishing] = useState<{ project: TeamProject | null } | null>(null);
   const { environmentId, query } = useTeamBoard();
   const board = query.data?.board ?? null;
+  const boardView =
+    board && environmentId ? (
+      <BoardView
+        board={board}
+        environmentId={environmentId}
+        view={view}
+        onPublish={(project) => setPublishing({ project })}
+      />
+    ) : null;
   return (
     <SidebarInset
       {...workspaceAreaProps("team", 1)}
@@ -128,16 +137,19 @@ export function TeamPage() {
             ) : null}
             {board && environmentId ? (
               <>
-                <BoardView
-                  board={board}
-                  environmentId={environmentId}
-                  view={view}
-                  onPublish={(project) => setPublishing({ project })}
-                />
+                {view === "you" ? (
+                  <TeamScheduledRuns board={board} briefing={query.data?.briefing}>
+                    {boardView}
+                  </TeamScheduledRuns>
+                ) : (
+                  boardView
+                )}
                 {view === "you" && query.data ? (
                   <TeamAlertSettings environmentId={environmentId} result={query.data} />
                 ) : null}
               </>
+            ) : view === "you" ? (
+              <TeamScheduledRuns board={null} briefing={query.data?.briefing} />
             ) : query.error ? null : (
               <p className="text-sm text-muted-foreground">
                 {environmentId === null || query.isSuccess
@@ -239,7 +251,6 @@ function BoardView({
               {...listProps}
             />
           ) : null}
-          <TeamScheduledRuns />
           {free > 0 ? (
             <Button
               size="sm"

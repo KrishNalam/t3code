@@ -80,6 +80,37 @@ const make = Effect.gen(function* () {
   const machineHome = path.join(yield* HostProcess.HomeDirectory, ".t3");
   // The machine's `t3` can be older than this server and refuse its database.
   const ownCli = [yield* HostProcess.ExecutablePath, (yield* HostProcess.Arguments)[1] ?? ""];
+  // Only files explicitly placed under this installation's briefing directory are included.
+  const note = (name: string) =>
+    fileSystem.readFileString(path.join(config.baseDir, "briefing", name)).pipe(
+      Effect.map((text) => text.slice(0, 64000)),
+      Effect.orElseSucceed(() => ""),
+    );
+  const briefing = Effect.gen(function* () {
+    const [jobs, hackathons, today] = yield* Effect.all([
+      note("job-applications.md"),
+      note("hackathons.md"),
+      note("today.md"),
+    ]);
+    const section = (heading: RegExp) => jobs.split(heading)[1]?.split(/^## /m)[0] ?? "";
+    const applied = section(/^## .*?Applied\s*$/im);
+    const applications = applied.split("\n").flatMap((line) => {
+      const [, date, company, role] = line.split("|").map((cell) => cell.trim());
+      return date && /^\d{4}-\d{2}-\d{2}$/.test(date) && company && role
+        ? [{ date, company, role }]
+        : [];
+    });
+    // `1. **Company**: role`, with the posting's link on a line below. Other lines are private notes.
+    const toApply = section(/^## .*?To apply.*$/im)
+      .split(/^(?=\d+\. )/m)
+      .flatMap((entry) => {
+        const [, company, role] = /^\d+\. \*\*(.+?)\*\*:?[ \t]*(.*)/.exec(entry) ?? [];
+        return company
+          ? [{ company, role: role ?? "", link: /https?:\/\/\S+/.exec(entry)?.[0] ?? null }]
+          : [];
+      });
+    return { applications, toApply, hackathons, today };
+  });
   const savedPath = path.join(config.stateDir, "team-alerts.json");
 
   // This server, and the account's everyday T3 on the same machine.
@@ -174,6 +205,7 @@ const make = Effect.gen(function* () {
       const [board, current, found] = yield* Effect.all([teamBoard.read, saved, homes]);
       return {
         board,
+        briefing: yield* briefing,
         alertThread: current?.thread ?? null,
         alertEnvironmentIds: [...found.keys()],
       };

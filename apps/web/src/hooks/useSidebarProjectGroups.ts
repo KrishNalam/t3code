@@ -166,8 +166,13 @@ export function sortLogicalProjectsByRanks<
     .map(({ project }) => project);
 }
 
+/** The team page's For you view shows this project's reports, so the sidebar leaves it out. */
+export const isBriefingProject = (project: { title: string; workspaceRoot: string }) =>
+  project.title.trim().toLowerCase() === "daily brief" &&
+  /[\\/]outbox[\\/]?$/i.test(project.workspaceRoot);
+
 export function useSidebarProjectGroups(excludedEnvironmentIds?: ReadonlySet<EnvironmentId>) {
-  const projects = useProjects();
+  const projects = useProjects().filter((project) => !isBriefingProject(project));
   const projectOrder = useUiStateStore((store) => store.projectOrder);
   const sortOrder = useClientSettings((s) => s.sidebarProjectSortOrder);
   const ranks = useProjectSortRanks(sortOrder, "visible");
