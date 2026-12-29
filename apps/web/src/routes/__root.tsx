@@ -49,6 +49,7 @@ import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { Button } from "../components/ui/button";
 import { StandalonePage, StandalonePageHeader } from "../components/ui/standalone-page";
 import { SharedTooltipProvider } from "../components/ui/shared-tooltip";
+import { AppTour } from "../components/tour/AppTour";
 import { AnchoredToastProvider, ToastProvider } from "../components/ui/toast";
 import { isElectron } from "../env";
 import { useClientSettings } from "../hooks/useSettings";
@@ -234,6 +235,7 @@ function RootRouteBranch() {
       {/* Setup starts with an empty workspace, so the Welcome page has no thread list. */}
       <AppSidebarLayout showSidebar={!isWelcome}>
         <Outlet />
+        {isWelcome ? null : <AppTour />}
       </AppSidebarLayout>
       {/* Beside the layout, so a pop-out does not read the main window's sidebar state. */}
       <ThreadPopoutHost />

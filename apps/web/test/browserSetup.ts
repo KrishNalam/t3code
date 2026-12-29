@@ -17,6 +17,8 @@ declare module "vite-plus/test/browser" {
 // Setup runs before those imports.
 localStorage.clear();
 sessionStorage.clear();
+// The first-use tour would cover whatever a test looks at.
+localStorage.setItem("t3code.tourSeen", "true");
 await Promise.all(
   (await indexedDB.databases()).map(
     ({ name }) =>

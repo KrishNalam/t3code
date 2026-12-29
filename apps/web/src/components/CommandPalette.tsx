@@ -67,6 +67,7 @@ import {
   ChartNoAxesColumnIcon,
   GiftIcon,
   CheckIcon,
+  CompassIcon,
   ChevronRightIcon,
   CornerLeftUpIcon,
   FileSearchIcon,
@@ -90,6 +91,7 @@ import {
   WorkflowIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
+import { useRestartAppTour } from "./tour/appTourState";
 import { preloadThreadPullRequestsPanel } from "./chat/rightPanelSurfacePreload";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
 import { previewBridge } from "./preview/previewBridge";
@@ -431,6 +433,7 @@ function OpenCommandPaletteDialog(props: {
   const messages = useMessages();
   const router = useRouter();
   const navigate = useNavigate();
+  const restartAppTour = useRestartAppTour();
   const pathname = useLocation({ select: (location) => location.pathname });
   const { openChildSearch, setOpen } = props;
   const { environments } = useEnvironments();
@@ -2064,6 +2067,16 @@ function OpenCommandPaletteDialog(props: {
     run: async () => {
       await navigate({ to: "/team" });
     },
+  });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:tour",
+    searchTerms: ["tour", "tutorial", "help", "demo", "getting started"],
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- fork-only, see TeamPage
+    title: "Take the app tour",
+    icon: <CompassIcon className={ITEM_ICON_CLASS} />,
+    run: restartAppTour,
   });
 
   actionItems.push({

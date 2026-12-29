@@ -117,7 +117,7 @@ export function TeamPage() {
         <WorkspacePageHeader electron={isElectron} className="border-b">
           <h1 className="min-w-0 flex-1 truncate text-sm font-medium">{VIEW_TITLES[view]}</h1>
           {board && view !== "activity" ? (
-            <Button size="sm" onClick={() => setCreating(true)}>
+            <Button size="sm" data-tour="new-issue" onClick={() => setCreating(true)}>
               <PlusIcon aria-hidden />
               New issue
             </Button>

@@ -41,7 +41,7 @@ export function SidebarTeamSection({ hidden }: { hidden: boolean }) {
     : {};
   if (hidden) return null;
   return (
-    <SidebarGroup className="shrink-0">
+    <SidebarGroup className="shrink-0" data-tour="team-section">
       <CollapsibleSectionHeader expanded={expanded} onClick={() => setExpanded(!expanded)}>
         Team workspace
       </CollapsibleSectionHeader>
