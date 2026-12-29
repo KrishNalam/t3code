@@ -7,6 +7,8 @@ import {
   teamActionCommand,
   teamIssueActions,
   teamIssueText,
+  teamProjectRemovalText,
+  teamProjectText,
   teamQueue,
 } from "./teamBoard.ts";
 
@@ -27,6 +29,7 @@ const task = {
     title: "Fix uploads",
     acceptance: "A 200 MB file finishes.\nErrors show.",
     project: "Atlas",
+    workIn: "fix/uploads",
     assignee: null,
   }),
 };
@@ -43,6 +46,7 @@ it("carries the review round trip and issue fields through Treehouse's own event
     id: 1,
     title: "Fix uploads",
     project: "Atlas",
+    workIn: "fix/uploads",
     acceptance: "A 200 MB file finishes.\nErrors show.",
     reporter: "alex",
     assignee: "robin",
@@ -83,4 +87,39 @@ it("lets people check what their own agent did", () => {
   );
   expect(teamIssueActions(view.issues[0]!, view)).toContain("pass");
   expect(teamQueue(view)).toHaveLength(1);
+});
+
+it("lists the owner's newest version of a project, whatever others post about it", () => {
+  const publish = (by: string, version: string) => ({
+    type: "msg",
+    by,
+    text: teamProjectText({
+      name: "Atlas",
+      about: "Finds files",
+      kind: "App",
+      link: "https://example.com/atlas",
+      version,
+      setup: "Install it.\nLink: not a field here",
+    }),
+  });
+  const remove = (by: string) => ({ type: "msg", by, text: teamProjectRemovalText("atlas") });
+  const entries = [
+    publish("alex", "1.0"),
+    publish("alex", "1.1"),
+    publish("robin", "9"),
+    remove("robin"),
+  ];
+  expect(board("robin", ["alex", "robin"], entries).projects).toEqual([
+    {
+      name: "Atlas",
+      owner: "alex",
+      about: "Finds files",
+      kind: "App",
+      link: "https://example.com/atlas",
+      version: "1.1",
+      setup: "Install it.\nLink: not a field here",
+      publishedAtMs: 1000,
+    },
+  ]);
+  expect(board("alex", ["alex"], [...entries, remove("alex")]).projects).toEqual([]);
 });

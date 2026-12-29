@@ -176,6 +176,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.teamBoard]: AuthOrchestrationReadScope,
   [WS_METHODS.teamIssueCreate]: AuthOrchestrationOperateScope,
   [WS_METHODS.teamIssueAct]: AuthOrchestrationOperateScope,
+  [WS_METHODS.teamProjectPublish]: AuthOrchestrationOperateScope,
+  [WS_METHODS.teamProjectRemove]: AuthOrchestrationOperateScope,
   [WS_METHODS.teamSetAlertThread]: AuthOrchestrationOperateScope,
   [WS_METHODS.issuesList]: AuthOrchestrationReadScope,
   [WS_METHODS.issuesSummaries]: AuthOrchestrationReadScope,

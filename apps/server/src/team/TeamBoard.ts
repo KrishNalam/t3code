@@ -3,13 +3,19 @@ import {
   type TeamBoard as TeamBoardData,
   type TeamIssueActInput,
   type TeamIssueCreateInput,
+  type TeamProjectPublishInput,
+  type TeamProjectRemoveInput,
 } from "@t3tools/contracts/team";
 import {
+  canLinkTeamIssue,
+  findTeamProject,
   foldTeamBoard,
   teamActionCommand,
   teamActionNeedsNote,
   teamIssueActions,
   teamIssueText,
+  teamProjectRemovalText,
+  teamProjectText,
 } from "@t3tools/shared/teamBoard";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -33,6 +39,11 @@ export class TeamBoard extends Context.Service<
     readonly read: Effect.Effect<TeamBoardData | null, TeamBoardError>;
     readonly create: (input: TeamIssueCreateInput) => Effect.Effect<void, TeamBoardError>;
     readonly act: (input: TeamIssueActInput) => Effect.Effect<void, TeamBoardError>;
+    /** Lists a stable version for the team, or replaces the viewer's own earlier one. */
+    readonly publishProject: (
+      input: TeamProjectPublishInput,
+    ) => Effect.Effect<void, TeamBoardError>;
+    readonly removeProject: (input: TeamProjectRemoveInput) => Effect.Effect<void, TeamBoardError>;
   }
 >()("t3/team/TeamBoard") {}
 
@@ -124,7 +135,9 @@ const make = Effect.gen(function* () {
     const note = input.note.trim();
     if (
       !issue ||
-      !teamIssueActions(issue, board).includes(input.action) ||
+      !(input.action === "link"
+        ? canLinkTeamIssue(issue, board)
+        : teamIssueActions(issue, board).includes(input.action)) ||
       (teamActionNeedsNote(input.action) && note === "")
     ) {
       return yield* new TeamBoardError({ reason: "refused" });
@@ -134,7 +147,26 @@ const make = Effect.gen(function* () {
     yield* box(["--team", board.name, command, String(issue.id), ...textArgs]);
   });
 
-  return TeamBoard.of({ read, create, act });
+  const publishProject = Effect.fn("TeamBoard.publishProject")(function* (
+    input: TeamProjectPublishInput,
+  ) {
+    const board = yield* requireBoard;
+    const owner = findTeamProject(board.projects, input.name)?.owner ?? board.viewer;
+    if (owner !== board.viewer) return yield* new TeamBoardError({ reason: "refused" });
+    yield* box(["--team", board.name, "post", "--", teamProjectText(input)]);
+  });
+
+  const removeProject = Effect.fn("TeamBoard.removeProject")(function* ({
+    name,
+  }: TeamProjectRemoveInput) {
+    const board = yield* requireBoard;
+    if (findTeamProject(board.projects, name)?.owner !== board.viewer) {
+      return yield* new TeamBoardError({ reason: "refused" });
+    }
+    yield* box(["--team", board.name, "post", "--", teamProjectRemovalText(name)]);
+  });
+
+  return TeamBoard.of({ read, create, act, publishProject, removeProject });
 });
 
 export const layer = Layer.effect(TeamBoard, make).pipe(Layer.provide(ProcessRunner.layer));

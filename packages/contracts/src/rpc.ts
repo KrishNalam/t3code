@@ -455,6 +455,8 @@ import {
   TeamBoardResult,
   TeamIssueActInput,
   TeamIssueCreateInput,
+  TeamProjectPublishInput,
+  TeamProjectRemoveInput,
 } from "./team.ts";
 import { UsagePricing, UsageReadError, UsageSummary, UsageSummaryInput } from "./usage.ts";
 import { WrappedHistory, WrappedReadError } from "./wrapped.ts";
@@ -791,6 +793,8 @@ export const WS_METHODS = {
   teamBoard: "team.board",
   teamIssueCreate: "team.issueCreate",
   teamIssueAct: "team.issueAct",
+  teamProjectPublish: "team.projectPublish",
+  teamProjectRemove: "team.projectRemove",
   teamSetAlertThread: "team.setAlertThread",
   issuesList: "issues.list",
   issuesDetail: "issues.detail",
@@ -1390,6 +1394,16 @@ const WsTeamIssueCreateRpc = Rpc.make(WS_METHODS.teamIssueCreate, {
 
 const WsTeamIssueActRpc = Rpc.make(WS_METHODS.teamIssueAct, {
   payload: TeamIssueActInput,
+  error: Schema.Union([EnvironmentAuthorizationError, TeamBoardError]),
+});
+
+const WsTeamProjectPublishRpc = Rpc.make(WS_METHODS.teamProjectPublish, {
+  payload: TeamProjectPublishInput,
+  error: Schema.Union([EnvironmentAuthorizationError, TeamBoardError]),
+});
+
+const WsTeamProjectRemoveRpc = Rpc.make(WS_METHODS.teamProjectRemove, {
+  payload: TeamProjectRemoveInput,
   error: Schema.Union([EnvironmentAuthorizationError, TeamBoardError]),
 });
 
@@ -2936,6 +2950,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsTeamBoardRpc,
   WsTeamIssueCreateRpc,
   WsTeamIssueActRpc,
+  WsTeamProjectPublishRpc,
+  WsTeamProjectRemoveRpc,
   WsTeamSetAlertThreadRpc,
   WsServerGetUsageSummaryRpc,
   WsServerRefreshUsageRatesRpc,

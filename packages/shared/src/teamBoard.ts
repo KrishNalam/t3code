@@ -4,16 +4,22 @@ import type {
   TeamIssue,
   TeamIssueAction,
   TeamIssueCreateInput,
+  TeamProject,
+  TeamProjectPublishInput,
 } from "@t3tools/contracts/team";
 
 /**
- * Treehouse's board has no review step or issue fields. They travel as plain text that people
+ * Treehouse's board has no review step, issue fields or projects. They travel as plain text that people
  * and agents using `box team` can read and write themselves.
  */
 const NEEDS_CHECK = "[needs check]";
 const SENT_BACK = "[sent back]";
 const DONE_WHEN = "Done when: ";
 const PROJECT = "Project: ";
+const WORK_IN = "Work in: ";
+const WORKS_IN = "[work in]";
+const PUBLISHED = "[project] ";
+const UNPUBLISHED = "[project removed] ";
 
 /** One line of Treehouse's board.jsonl. */
 export interface RawBoardEvent {
@@ -33,9 +39,18 @@ const MAX_EVENTS = 300;
 export const teamUser = (identity: string) => identity.split("/")[0]!;
 
 export function teamActionNeedsNote(action: TeamIssueAction): boolean {
-  return action === "submit" || action === "block" || action === "fail";
+  return action === "submit" || action === "block" || action === "fail" || action === "link";
 }
 
+/** Whoever reported or claimed an issue can say where its work happens. */
+export function canLinkTeamIssue(issue: TeamIssue, { viewer }: Pick<TeamBoard, "viewer">): boolean {
+  return (
+    issue.status !== "done" &&
+    [issue.reporter, issue.assignee].some((who) => who !== null && teamUser(who) === viewer)
+  );
+}
+
+/** The next steps the viewer can take. `link` is a detail, not a step. */
 export function teamIssueActions(
   issue: TeamIssue,
   { viewer, members }: Pick<TeamBoard, "viewer" | "members">,
@@ -92,10 +107,18 @@ export function teamQueue(board: TeamBoard): readonly TeamIssue[] {
   });
 }
 
-export function teamIssueText({ title, acceptance, project }: TeamIssueCreateInput): string {
+const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+
+export function teamIssueText({
+  title,
+  acceptance,
+  project,
+  workIn = "",
+}: TeamIssueCreateInput): string {
   return [
     title,
-    ...(project.trim() ? [`${PROJECT}${project.trim()}`] : []),
+    ...(project.trim() ? [`${PROJECT}${oneLine(project)}`] : []),
+    ...(workIn.trim() ? [`${WORK_IN}${oneLine(workIn)}`] : []),
     ...(acceptance.trim() ? [`${DONE_WHEN}${acceptance.trim()}`] : []),
   ].join("\n");
 }
@@ -104,11 +127,69 @@ function parseIssueText(text: string) {
   const doneAt = text.indexOf(`\n${DONE_WHEN}`);
   const head = (doneAt === -1 ? text : text.slice(0, doneAt)).split("\n");
   const projectLine = head.slice(1).find((line) => line.startsWith(PROJECT));
+  const workInLine = head.slice(1).find((line) => line.startsWith(WORK_IN));
   return {
-    title: head.filter((line) => line !== projectLine).join("\n"),
-    project: projectLine?.slice(PROJECT.length) ?? "",
+    title: head.filter((line) => line !== projectLine && line !== workInLine).join("\n"),
+    project: projectLine?.slice(PROJECT.length).trim() ?? "",
+    workIn: workInLine?.slice(WORK_IN.length).trim() ?? "",
     acceptance: doneAt === -1 ? "" : text.slice(doneAt + 1 + DONE_WHEN.length),
   };
+}
+
+/** What `box team post` carries. Everything after `Setup: ` is the steps. */
+export function teamProjectText(project: TeamProjectPublishInput): string {
+  return [
+    `${PUBLISHED}${oneLine(project.name)}`,
+    `Version: ${oneLine(project.version)}`,
+    `Link: ${oneLine(project.link)}`,
+    ...(project.kind.trim() ? [`Kind: ${oneLine(project.kind)}`] : []),
+    ...(project.about.trim() ? [`About: ${oneLine(project.about)}`] : []),
+    ...(project.setup.trim() ? [`Setup: ${project.setup.trim()}`] : []),
+  ].join("\n");
+}
+
+export const teamProjectRemovalText = (name: string) => `${UNPUBLISHED}${oneLine(name)}`;
+
+const projectKey = (name: string) => name.trim().toLowerCase();
+
+export function findTeamProject(
+  projects: readonly TeamProject[],
+  name: string,
+): TeamProject | undefined {
+  return projects.find((project) => projectKey(project.name) === projectKey(name));
+}
+
+function parseProjectText(text: string) {
+  const setupAt = text.indexOf("\nSetup: ");
+  const lines = (setupAt === -1 ? text : text.slice(0, setupAt)).split("\n");
+  const field = (label: string) =>
+    lines
+      .find((line) => line.startsWith(`${label}: `))
+      ?.slice(label.length + 2)
+      .trim() ?? "";
+  return {
+    name: lines[0]!.slice(PUBLISHED.length).trim(),
+    about: field("About"),
+    kind: field("Kind"),
+    link: field("Link"),
+    version: field("Version"),
+    setup: setupAt === -1 ? "" : text.slice(setupAt + "\nSetup: ".length),
+  };
+}
+
+/** Applies one post. Someone else's post about a published project changes nothing. */
+function foldTeamProject(projects: Map<string, TeamProject>, { by, ts, text = "" }: RawBoardEvent) {
+  const mayChange = (name: string) => (projects.get(projectKey(name))?.owner ?? by) === by;
+  if (text.startsWith(UNPUBLISHED)) {
+    const name = text.slice(UNPUBLISHED.length);
+    if (mayChange(name)) projects.delete(projectKey(name));
+    return;
+  }
+  if (!text.startsWith(PUBLISHED)) return;
+  const project = parseProjectText(text);
+  if (project.name && project.link && project.version && mayChange(project.name)) {
+    projects.set(projectKey(project.name), { ...project, owner: by, publishedAtMs: ts * 1000 });
+  }
 }
 
 /** The `box team` subcommand that records an action. */
@@ -124,6 +205,8 @@ export function teamActionCommand(
       return { command: "progress", text: `${NEEDS_CHECK} ${note}` };
     case "fail":
       return { command: "progress", text: `${SENT_BACK} ${note}` };
+    case "link":
+      return { command: "progress", text: `${WORKS_IN} ${oneLine(note)}` };
     case "block":
       return { command: "blocked", text: note };
     case "release":
@@ -134,9 +217,12 @@ export function teamActionCommand(
   }
 }
 
-export function foldTeamBoard(raw: readonly RawBoardEvent[]): Pick<TeamBoard, "issues" | "events"> {
+export function foldTeamBoard(
+  raw: readonly RawBoardEvent[],
+): Pick<TeamBoard, "issues" | "events" | "projects"> {
   const issues = new Map<number, TeamIssue>();
   const events: TeamEvent[] = [];
+  const projects = new Map<string, TeamProject>();
   for (const entry of raw) {
     const actor = entry.as ? `${entry.by}/${entry.as}` : entry.by;
     const text = entry.text ?? "";
@@ -154,6 +240,10 @@ export function foldTeamBoard(raw: readonly RawBoardEvent[]): Pick<TeamBoard, "i
       );
       continue;
     }
+    if (entry.type === "msg") {
+      foldTeamProject(projects, entry);
+      continue;
+    }
     const issue = issues.get(entry.task ?? -1);
     if (!issue) continue;
     switch (entry.type) {
@@ -167,6 +257,9 @@ export function foldTeamBoard(raw: readonly RawBoardEvent[]): Pick<TeamBoard, "i
           record({ ...issue, status: "review" }, "submit", text.slice(NEEDS_CHECK.length).trim());
         } else if (issue.status === "review" && text.startsWith(SENT_BACK)) {
           record({ ...issue, status: "inProgress" }, "fail", text.slice(SENT_BACK.length).trim());
+        } else if (text.startsWith(WORKS_IN)) {
+          const workIn = text.slice(WORKS_IN.length).trim();
+          record({ ...issue, workIn }, "progress", workIn && `Working in ${workIn}`);
         } else {
           record(issue, "progress");
         }
@@ -188,5 +281,6 @@ export function foldTeamBoard(raw: readonly RawBoardEvent[]): Pick<TeamBoard, "i
   return {
     issues: [...issues.values()].reverse(),
     events: events.slice(-MAX_EVENTS).reverse(),
+    projects: [...projects.values()].sort((a, b) => a.name.localeCompare(b.name)),
   };
 }
