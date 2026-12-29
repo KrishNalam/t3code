@@ -79,6 +79,7 @@ const escapeUrlHandlerExecTarget = (value: string): string =>
 
 // The AppImage integration entry owns the window identity. This
 // hidden URL-only entry must not compete with it for StartupWMClass matching.
+/** The fork leaves these links to the official app; its entry is only for window identity. */
 export function renderUrlHandlerDesktopEntry(input: {
   readonly displayName: string;
   readonly execTarget: string;
@@ -94,10 +95,11 @@ export function renderUrlHandlerDesktopEntry(input: {
     "Terminal=false",
     "NoDisplay=true",
     "StartupNotify=false",
-    // The fork leaves these links to the official app; its entry is only for window identity.
-    ...(isForkBuild() ? [] : [`MimeType=x-scheme-handler/${input.scheme};`]),
+    `MimeType=x-scheme-handler/${input.scheme};`,
     "",
-  ].join("\n");
+  ]
+    .filter((line) => !(isForkBuild() && line.startsWith("MimeType=")))
+    .join("\n");
 }
 
 function parseUrlHandlerExecTarget(entry: string): string | null {
