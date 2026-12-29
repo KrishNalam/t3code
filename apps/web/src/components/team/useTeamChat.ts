@@ -15,7 +15,7 @@ const repositoryKey = (link: string) =>
     .join("/")
     .replace(/\.git$/, "");
 
-export const setupPrompt = (project: TeamProject) =>
+const setupPrompt = (project: TeamProject) =>
   [
     `Set up ${project.name} for me, from ${project.link}`,
     `Use exactly this stable version: ${project.version}. Use my own accounts and data, never ${project.owner}'s.`,
