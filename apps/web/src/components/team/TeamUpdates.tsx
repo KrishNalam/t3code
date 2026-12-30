@@ -1,9 +1,17 @@
 /* oxlint-disable t3code/no-untranslated-copy -- fork-only: catalog edits would conflict with every upstream sync */
 import type { TeamBoard, TeamEvent, TeamIssue, TeamProject } from "@t3tools/contracts/team";
+import { teamProjectStage } from "@t3tools/shared/teamBoard";
 import { useNavigate } from "@tanstack/react-router";
 
 import { Badge } from "../ui/badge";
-import { displayName, formatEventTime, ProjectTag, projectLabel, STATUS } from "./teamDisplay";
+import {
+  displayName,
+  formatEventTime,
+  PROJECT_STAGE,
+  ProjectTag,
+  projectLabel,
+  STATUS,
+} from "./teamDisplay";
 
 const EVENT_LABELS: Record<TeamEvent["kind"], string> = {
   create: "added this",
@@ -84,10 +92,12 @@ export function TeamUpdates({ board }: { board: TeamBoard }) {
                   <>
                     <span className="flex flex-wrap items-center gap-2">
                       <ProjectTag name={entry.project.name} />
-                      <Badge variant="success">Shared</Badge>
+                      <Badge variant={PROJECT_STAGE[teamProjectStage(entry.project)].variant}>
+                        {PROJECT_STAGE[teamProjectStage(entry.project)].label}
+                      </Badge>
                     </span>
                     <span className="break-words">
-                      {`${displayName(entry.project.owner)} shared ${entry.project.name} ${entry.project.version}`}
+                      {`${displayName(entry.project.owner)} updated ${entry.project.name} ${entry.project.version}`.trim()}
                     </span>
                   </>
                 )}

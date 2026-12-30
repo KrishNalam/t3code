@@ -113,7 +113,7 @@ export function TeamPage() {
           {!board || view === "updates" ? null : view === "projects" ? (
             <Button size="sm" onClick={() => setPublishing({ project: null })}>
               <PlusIcon aria-hidden />
-              Share a project
+              Add a project
             </Button>
           ) : (
             <Button size="sm" onClick={() => setCreating(true)}>

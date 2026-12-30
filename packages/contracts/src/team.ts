@@ -66,15 +66,16 @@ export const TeamEvent = Schema.Struct({
 });
 export type TeamEvent = typeof TeamEvent.Type;
 
-/** The stable version of something a member lets the team use. */
+/** Something a member works on or plans to, and its stable version once it has one. */
 export const TeamProject = Schema.Struct({
   name: Schema.String,
   /** The account that published it; only they can change it. */
   owner: Schema.String,
   about: Schema.String,
   kind: Schema.String,
-  /** A repository or page, or a folder on the board's machine. */
+  /** A repository or page, or a folder. Empty until the project is started. */
   link: Schema.String,
+  /** Empty until there is a version others can use. */
   version: Schema.String,
   setup: Schema.String,
   publishedAtMs: Schema.Number,
@@ -144,8 +145,8 @@ export const TeamProjectPublishInput = Schema.Struct({
   name: teamProjectName,
   about: Schema.String.check(Schema.isMaxLength(200)),
   kind: Schema.String.check(Schema.isMaxLength(40)),
-  link: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(300)),
-  version: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(60)),
+  link: Schema.Trimmed.check(Schema.isMaxLength(300)),
+  version: Schema.Trimmed.check(Schema.isMaxLength(60)),
   setup: Schema.String.check(Schema.isMaxLength(2_000)),
 });
 export type TeamProjectPublishInput = typeof TeamProjectPublishInput.Type;

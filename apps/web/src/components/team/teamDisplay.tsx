@@ -1,7 +1,7 @@
 /* oxlint-disable t3code/no-untranslated-copy -- fork-only: catalog edits would conflict with every upstream sync */
 import type { TeamBoard, TeamIssueStatus } from "@t3tools/contracts/team";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { findTeamProject, teamUser } from "@t3tools/shared/teamBoard";
+import { findTeamProject, type teamProjectStage, teamUser } from "@t3tools/shared/teamBoard";
 import type { CSSProperties, ReactNode } from "react";
 
 import { Badge } from "../ui/badge";
@@ -15,6 +15,15 @@ export const STATUS = {
   review: { label: "Needs check", variant: "warning" },
   done: { label: "Done", variant: "success" },
 } as const satisfies Record<TeamIssueStatus, { label: string; variant: string }>;
+
+export const PROJECT_STAGE = {
+  ready: { label: "Ready to use", variant: "success" },
+  inProgress: { label: "In progress", variant: "info" },
+  notStarted: { label: "Not started", variant: "outline" },
+} as const satisfies Record<
+  ReturnType<typeof teamProjectStage>,
+  { label: string; variant: string }
+>;
 
 export const NEW_IDEAS = "New ideas";
 
