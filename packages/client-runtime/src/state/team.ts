@@ -43,6 +43,11 @@ export function createTeamEnvironmentAtoms<R, E>(
       tag: WS_METHODS.teamProjectRemove,
       onSettled: refresh,
     }),
+    changePersonal: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:team:change-personal",
+      tag: WS_METHODS.teamPersonalChange,
+      onSettled: refresh,
+    }),
     setAlertThread: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:team:set-alert-thread",
       tag: WS_METHODS.teamSetAlertThread,

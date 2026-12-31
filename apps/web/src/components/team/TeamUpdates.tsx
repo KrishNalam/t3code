@@ -1,17 +1,12 @@
 /* oxlint-disable t3code/no-untranslated-copy -- fork-only: catalog edits would conflict with every upstream sync */
 import type { TeamBoard, TeamEvent, TeamIssue, TeamProject } from "@t3tools/contracts/team";
-import { teamProjectStage } from "@t3tools/shared/teamBoard";
 import { useNavigate } from "@tanstack/react-router";
+import { BoxIcon } from "lucide-react";
+import { type ReactNode, useState } from "react";
 
-import { Badge } from "../ui/badge";
-import {
-  displayName,
-  formatEventTime,
-  PROJECT_STAGE,
-  ProjectTag,
-  projectLabel,
-  STATUS,
-} from "./teamDisplay";
+import { cn } from "../../lib/utils";
+import { Button } from "../ui/button";
+import { displayName, projectLabel, shortEventTime, splitTitle, StatusDot } from "./teamDisplay";
 
 const EVENT_LABELS: Record<TeamEvent["kind"], string> = {
   create: "added this",
@@ -68,48 +63,79 @@ export function TeamUpdates({ board }: { board: TeamBoard }) {
   if (days.length === 0) {
     return <p className="text-sm text-muted-foreground">Nothing has happened on the board yet.</p>;
   }
-  return days.map((entries) => (
-    <section key={dayKey(entries[0]!.atMs)} className="flex flex-col gap-2">
-      <h2 className="text-sm font-medium">{dayTitle(entries[0]!.atMs)}</h2>
-      <ul className="divide-y overflow-hidden rounded-lg border">
-        {entries.map((entry) => {
-          const isIssue = "issue" in entry;
-          return (
-            <li key={isIssue ? `issue-${entry.issue.id}` : `project-${entry.project.name}`}>
-              <button
-                type="button"
-                onClick={() =>
-                  void navigate({
-                    to: "/team",
-                    search: isIssue
-                      ? { view: "issues", issue: entry.issue.id }
-                      : { view: "projects" },
-                  })
-                }
-                className="flex w-full cursor-pointer flex-col gap-1 px-3 py-2.5 text-left text-sm hover:bg-accent/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-              >
-                {isIssue ? (
-                  <IssueEntry board={board} issue={entry.issue} events={entry.events} />
-                ) : (
-                  <>
-                    <span className="flex flex-wrap items-center gap-2">
-                      <ProjectTag name={entry.project.name} />
-                      <Badge variant={PROJECT_STAGE[teamProjectStage(entry.project)].variant}>
-                        {PROJECT_STAGE[teamProjectStage(entry.project)].label}
-                      </Badge>
-                    </span>
-                    <span className="break-words">
-                      {`${displayName(entry.project.owner)} updated ${entry.project.name} ${entry.project.version}`.trim()}
-                    </span>
-                  </>
-                )}
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  ));
+  return (
+    <div className="@container/updates flex flex-col gap-4">
+      {days.map((entries) => (
+        <section key={dayKey(entries[0]!.atMs)}>
+          <h2 className="px-2 pb-1 text-xs font-medium text-muted-foreground">
+            {dayTitle(entries[0]!.atMs)}
+          </h2>
+          <ul>
+            {entries.map((entry) => {
+              const isIssue = "issue" in entry;
+              return (
+                <li key={isIssue ? `issue-${entry.issue.id}` : `project-${entry.project.name}`}>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void navigate({
+                        to: "/team",
+                        search: isIssue
+                          ? { view: "issues", issue: entry.issue.id }
+                          : { view: "projects", project: entry.project.name },
+                      })
+                    }
+                    className="grid w-full cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring @4xl/updates:grid-cols-[auto_minmax(0,2fr)_minmax(0,3fr)_auto]"
+                  >
+                    {isIssue ? (
+                      <IssueEntry board={board} issue={entry.issue} events={entry.events} />
+                    ) : (
+                      <EntryCells
+                        leading={<BoxIcon aria-hidden className="size-2.5" />}
+                        title={entry.project.name}
+                        what={`${displayName(entry.project.owner, board.viewer)} updated this project`}
+                        atMs={entry.atMs}
+                      />
+                    )}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function EntryCells({
+  leading,
+  title,
+  what,
+  atMs,
+}: {
+  leading: ReactNode;
+  title: string;
+  what: string;
+  atMs: number;
+}) {
+  return (
+    <>
+      {leading}
+      <span className="truncate" dir="auto">
+        {title}
+      </span>
+      <span
+        className="col-start-2 row-start-2 truncate text-xs text-muted-foreground @4xl/updates:col-start-3 @4xl/updates:row-start-1 @4xl/updates:text-sm"
+        dir="auto"
+      >
+        {what}
+      </span>
+      <span className="text-xs text-muted-foreground tabular-nums">
+        {new Date(atMs).toLocaleTimeString(undefined, { timeStyle: "short" })}
+      </span>
+    </>
+  );
 }
 
 function IssueEntry({
@@ -122,50 +148,77 @@ function IssueEntry({
   events: readonly TeamEvent[];
 }) {
   const latest = events[0]!;
-  const time = new Date(latest.atMs).toLocaleTimeString(undefined, { timeStyle: "short" });
+  const project = projectLabel(board, issue.project);
   return (
-    <>
-      <span className="flex flex-wrap items-center gap-2">
-        <ProjectTag name={projectLabel(board, issue.project)} />
-        <Badge variant={STATUS[issue.status].variant}>{STATUS[issue.status].label}</Badge>
-      </span>
-      <span className="break-words font-medium" dir="auto">
-        {`#${issue.id} ${issue.title}`}
-      </span>
-      <span className="line-clamp-2 break-words text-muted-foreground" dir="auto">
-        {`${displayName(latest.actor)} ${EVENT_LABELS[latest.kind]}${latest.note ? `: ${latest.note}` : ""}`}
-      </span>
-      <span className="text-xs text-muted-foreground">
-        {events.length > 1
-          ? `${time} · ${events.length - 1} earlier ${events.length === 2 ? "update" : "updates"} that day`
-          : time}
-      </span>
-    </>
+    <EntryCells
+      leading={<StatusDot issue={issue} />}
+      title={splitTitle(issue.title).heading}
+      what={[
+        ...(project ? [project] : []),
+        `${displayName(latest.actor, board.viewer)} ${EVENT_LABELS[latest.kind]}${latest.note ? `: ${latest.note}` : ""}`,
+      ].join(" · ")}
+      atMs={latest.atMs}
+    />
   );
 }
 
-export function IssueHistory({ events }: { events: readonly TeamEvent[] }) {
+const RECENT_EVENTS = 4;
+
+export function IssueHistory({ events, viewer }: { events: readonly TeamEvent[]; viewer: string }) {
+  const [all, setAll] = useState(false);
   return (
-    <ol className="flex flex-col gap-3 text-sm">
-      {events.map((event) => (
-        <li key={event.id}>
-          <p className="break-words">
-            <span className="font-medium">{displayName(event.actor)}</span>{" "}
-            {EVENT_LABELS[event.kind]}
-          </p>
-          {event.note ? (
-            <p className="whitespace-pre-wrap break-words text-muted-foreground" dir="auto">
-              {event.note}
+    <div className="flex flex-col items-start gap-3">
+      <ol className="flex w-full flex-col gap-3">
+        {(all ? events : events.slice(0, RECENT_EVENTS)).map((event) => (
+          <li key={event.id}>
+            <p className="flex items-baseline gap-2">
+              <span className="min-w-0 flex-1 break-words">
+                {`${displayName(event.actor, viewer)} ${EVENT_LABELS[event.kind]}`}
+              </span>
+              <time
+                dateTime={new Date(event.atMs).toISOString()}
+                className="shrink-0 text-xs text-muted-foreground"
+              >
+                {shortEventTime(event.atMs)}
+              </time>
             </p>
-          ) : null}
-          <time
-            dateTime={new Date(event.atMs).toISOString()}
-            className="text-xs text-muted-foreground"
-          >
-            {formatEventTime(event.atMs)}
-          </time>
-        </li>
-      ))}
-    </ol>
+            {event.note ? <EventNote note={event.note} /> : null}
+          </li>
+        ))}
+      </ol>
+      {!all && events.length > RECENT_EVENTS ? (
+        <Button size="xs" variant="ghost-muted" onClick={() => setAll(true)}>
+          {`Show ${events.length - RECENT_EVENTS} earlier`}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+/** About three lines in the narrowest column it is shown in. */
+const LONG_NOTE = 140;
+
+function EventNote({ note }: { note: string }) {
+  const [open, setOpen] = useState(false);
+  const long = note.length > LONG_NOTE;
+  return (
+    <div className="text-muted-foreground">
+      <p
+        className={cn("break-words", open ? "whitespace-pre-wrap" : long && "line-clamp-3")}
+        dir="auto"
+      >
+        {note}
+      </p>
+      {long ? (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          className="cursor-pointer rounded text-xs underline underline-offset-2 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        >
+          {open ? "Show less" : "Read all"}
+        </button>
+      ) : null}
+    </div>
   );
 }

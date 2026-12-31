@@ -1,9 +1,15 @@
 /* oxlint-disable t3code/no-untranslated-copy -- fork-only: catalog edits would conflict with every upstream sync */
-import type { TeamBoard, TeamIssueStatus } from "@t3tools/contracts/team";
+import type { TeamBoard, TeamIssue, TeamIssueStatus } from "@t3tools/contracts/team";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { findTeamProject, type teamProjectStage, teamUser } from "@t3tools/shared/teamBoard";
+import {
+  findTeamProject,
+  isRoughIdea,
+  type teamProjectStage,
+  teamUser,
+} from "@t3tools/shared/teamBoard";
 import type { CSSProperties, ReactNode } from "react";
 
+import { cn } from "../../lib/utils";
 import { Badge } from "../ui/badge";
 import { Label } from "../ui/label";
 
@@ -16,6 +22,36 @@ export const STATUS = {
   done: { label: "Done", variant: "success" },
 } as const satisfies Record<TeamIssueStatus, { label: string; variant: string }>;
 
+const DOTS: Record<TeamIssueStatus, string> = {
+  open: "border-muted-foreground/60",
+  assigned: "border-muted-foreground bg-muted-foreground/40",
+  inProgress: "border-info bg-info",
+  blocked: "border-destructive bg-destructive",
+  review: "border-warning bg-warning",
+  done: "border-success bg-success",
+};
+
+/** The status as a color, for lists where a word on every row would be noise. */
+export function StatusDot({ issue }: { issue: TeamIssue }) {
+  return (
+    <span
+      role="img"
+      aria-label={STATUS[issue.status].label}
+      className={cn(
+        "size-2.5 shrink-0 rounded-full border-2",
+        DOTS[issue.status],
+        isRoughIdea(issue) && "border-dashed",
+      )}
+    />
+  );
+}
+
+/** Agents often put a whole description in the title. */
+export function splitTitle(title: string): { readonly heading: string; readonly body: string } {
+  const [heading = "", ...rest] = title.trim().split("\n");
+  return { heading, body: rest.join("\n").trim() };
+}
+
 export const PROJECT_STAGE = {
   ready: { label: "Ready to use", variant: "success" },
   inProgress: { label: "In progress", variant: "info" },
@@ -25,10 +61,23 @@ export const PROJECT_STAGE = {
   { label: string; variant: string }
 >;
 
-export const NEW_IDEAS = "New ideas";
+export const NO_PROJECT = "No project yet";
 
-export const displayName = (identity: string) =>
-  identity.includes("/") ? `${teamUser(identity)}'s agent` : identity;
+/** With `viewer`, that person's own agents are "Your agent". */
+export const displayName = (identity: string, viewer?: string) =>
+  !identity.includes("/")
+    ? identity
+    : teamUser(identity) === viewer
+      ? "Your agent"
+      : `${teamUser(identity)}'s agent`;
+
+/** The time for today, the date for any other day. */
+export function shortEventTime(atMs: number): string {
+  const at = new Date(atMs);
+  return at.toDateString() === new Date().toDateString()
+    ? at.toLocaleTimeString(undefined, { timeStyle: "short" })
+    : at.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
 
 export const formatEventTime = (atMs: number) =>
   new Date(atMs).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -68,7 +117,7 @@ export function ProjectTag({ name }: { name: string }) {
       {name}
     </Badge>
   ) : (
-    <Badge variant="outline">New idea</Badge>
+    <Badge variant="outline">{NO_PROJECT}</Badge>
   );
 }
 

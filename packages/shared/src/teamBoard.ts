@@ -18,6 +18,7 @@ const DONE_WHEN = "Done when: ";
 const PROJECT = "Project: ";
 const WORK_IN = "Work in: ";
 const WORKS_IN = "[work in]";
+const PLANNED = "[plan]";
 const PUBLISHED = "[project] ";
 const UNPUBLISHED = "[project removed] ";
 
@@ -39,8 +40,19 @@ const MAX_EVENTS = 300;
 export const teamUser = (identity: string) => identity.split("/")[0]!;
 
 export function teamActionNeedsNote(action: TeamIssueAction): boolean {
-  return action === "submit" || action === "block" || action === "fail" || action === "link";
+  return (
+    action === "submit" ||
+    action === "block" ||
+    action === "fail" ||
+    action === "link" ||
+    action === "plan"
+  );
 }
+
+/** Not started, and missing the project or the finish line that would make it an issue. */
+export const isRoughIdea = (issue: TeamIssue) =>
+  (issue.status === "open" || issue.status === "assigned") &&
+  (issue.project === "" || issue.acceptance === "");
 
 /** Whoever reported or claimed an issue can say where its work happens. */
 export function canLinkTeamIssue(issue: TeamIssue, { viewer }: Pick<TeamBoard, "viewer">): boolean {
@@ -122,6 +134,17 @@ export function teamIssueText({
     ...(acceptance.trim() ? [`${DONE_WHEN}${acceptance.trim()}`] : []),
   ].join("\n");
 }
+
+/** The note of a `plan` action. */
+export const teamPlanNote = (plan: { readonly project: string; readonly acceptance: string }) =>
+  teamIssueText({ title: "", assignee: null, ...plan }).trim();
+
+function parsePlan(note: string) {
+  const { project, acceptance } = parseIssueText(`\n${note.trim()}`);
+  return project && acceptance.trim() ? { project, acceptance } : null;
+}
+
+export const isTeamPlanNote = (note: string) => parsePlan(note) !== null;
 
 function parseIssueText(text: string) {
   const doneAt = text.indexOf(`\n${DONE_WHEN}`);
@@ -220,6 +243,8 @@ export function teamActionCommand(
       return { command: "progress", text: `${SENT_BACK} ${note}` };
     case "link":
       return { command: "progress", text: `${WORKS_IN} ${oneLine(note)}` };
+    case "plan":
+      return { command: "progress", text: `${PLANNED}\n${note}` };
     case "block":
       return { command: "blocked", text: note };
     case "release":
@@ -273,6 +298,9 @@ export function foldTeamBoard(
         } else if (text.startsWith(WORKS_IN)) {
           const workIn = text.slice(WORKS_IN.length).trim();
           record({ ...issue, workIn }, "progress", workIn && `Working in ${workIn}`);
+        } else if (text.startsWith(PLANNED) && isRoughIdea(issue)) {
+          const plan = text.slice(PLANNED.length).trim();
+          record({ ...issue, ...parsePlan(plan) }, "progress", plan);
         } else {
           record(issue, "progress");
         }

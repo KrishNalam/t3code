@@ -7,7 +7,8 @@ import { useLocalStorage } from "../../hooks/useLocalStorage";
 /** Every card For you can show. `team` cards need a team board. */
 export const FOR_YOU_CARDS = {
   today: { title: "Today" },
-  todos: { title: "To-do list" },
+  todos: { title: "Later" },
+  goals: { title: "Goals" },
   waiting: { title: "Waiting on you", team: true },
   brief: { title: "Outbox brief" },
   apply: { title: "Jobs to apply to" },
@@ -30,20 +31,18 @@ export interface ForYouCard {
   readonly size: ForYouCardSize;
 }
 
-/** Fills two and three columns without gaps. */
+/** On a wide screen the first six fill exactly one screen, and the rest one more row. */
 const DEFAULT_CARDS: readonly ForYouCard[] = [
-  { id: "today", size: "wide" },
-  { id: "todos", size: "small" },
-  { id: "waiting", size: "wide" },
+  { id: "today", size: "large" },
+  { id: "todos", size: "tall" },
+  { id: "waiting", size: "tall" },
+  { id: "goals", size: "small" },
+  { id: "brief", size: "wide" },
   { id: "apply", size: "small" },
-  { id: "brief", size: "large" },
   { id: "applied", size: "small" },
   { id: "hackathons", size: "small" },
-  { id: "agents", size: "wide" },
-  { id: "projects", size: "small" },
+  { id: "agents", size: "small" },
   { id: "scheduled", size: "small" },
-  { id: "alerts", size: "small" },
-  { id: "free", size: "small" },
 ];
 
 // Plain ids, so a card that a later version drops doesn't throw away the whole layout.
@@ -55,7 +54,7 @@ const isKnown = (card: {
 
 /** Which cards this device shows, in order. */
 export function useForYouLayout() {
-  const [saved, setSaved] = useLocalStorage("for-you:cards", DEFAULT_CARDS, SavedCards);
+  const [saved, setSaved] = useLocalStorage("for-you:desktop-cards", DEFAULT_CARDS, SavedCards);
   const cards = saved.filter(isKnown);
   return {
     cards,

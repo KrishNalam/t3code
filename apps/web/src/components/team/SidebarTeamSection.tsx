@@ -1,7 +1,7 @@
 /* oxlint-disable t3code/no-untranslated-copy -- fork-only: catalog edits would conflict with every upstream sync */
 import { teamQueue } from "@t3tools/shared/teamBoard";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { BoxIcon, CircleDotIcon, HistoryIcon, InboxIcon } from "lucide-react";
+import { BoxIcon, HistoryIcon, InboxIcon, LightbulbIcon } from "lucide-react";
 import * as Schema from "effect/Schema";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
@@ -19,7 +19,7 @@ import { useTeamBoard } from "./useTeamBoard";
 
 const ITEMS = [
   { view: "you", label: "For you", icon: InboxIcon },
-  { view: "issues", label: "Issues", icon: CircleDotIcon },
+  { view: "issues", label: "Ideas", icon: LightbulbIcon },
   { view: "projects", label: "Projects", icon: BoxIcon },
   { view: "updates", label: "Updates", icon: HistoryIcon },
 ] as const satisfies readonly { view: TeamView; label: string; icon: unknown }[];

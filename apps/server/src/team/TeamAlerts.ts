@@ -18,6 +18,7 @@ import * as Schema from "effect/Schema";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import * as PersonalList from "./PersonalList.ts";
 import * as TeamBoard from "./TeamBoard.ts";
 
 /** Tells one conversation when an issue starts waiting on this account's person. */
@@ -72,6 +73,7 @@ function teamAlertMessage(board: TeamBoardData, alerts: ReturnType<typeof teamAl
 
 const make = Effect.gen(function* () {
   const teamBoard = yield* TeamBoard.TeamBoard;
+  const personalList = yield* PersonalList.PersonalList;
   const runner = yield* ProcessRunner.ProcessRunner;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -203,8 +205,16 @@ const make = Effect.gen(function* () {
   return TeamAlerts.of({
     readBoard: Effect.gen(function* () {
       const [board, current, found] = yield* Effect.all([teamBoard.read, saved, homes]);
+      // A list that can't be read is left out: showing it as empty would look like lost to-dos.
+      const personal = yield* personalList.read.pipe(
+        Effect.map((items) => ({ personal: items })),
+        Effect.catch((error) =>
+          Effect.logWarning("personal list not readable", error).pipe(Effect.as({})),
+        ),
+      );
       return {
         board,
+        ...personal,
         briefing: yield* briefing,
         alertThread: current?.thread ?? null,
         alertEnvironmentIds: [...found.keys()],
