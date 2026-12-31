@@ -5,7 +5,7 @@ import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
 import type { PersonalItem, TeamBoard, TeamBoardResult, TeamIssue } from "@t3tools/contracts/team";
 import { itemsForLater } from "@t3tools/shared/personalList";
 import { findTeamProject, teamQueue, teamUser } from "@t3tools/shared/teamBoard";
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { type ReactNode, useSyncExternalStore } from "react";
 
@@ -19,20 +19,12 @@ import { serverEnvironment } from "../../state/server";
 import ChatMarkdown from "../ChatMarkdown";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
 import { type CardContent, ForYouGrid } from "./ForYouGrid";
 import type { ForYouCardId } from "./forYouLayout";
 import { GoalsCard, LaterCard, shortDay, type Suggestion, TodayCard } from "./PersonalCards";
 import { TeamAlertSettings } from "./TeamAlertSettings";
-import {
-  displayName,
-  formatEventTime,
-  projectLabel,
-  ProjectTag,
-  STATUS,
-  teamProjectNames,
-} from "./teamDisplay";
-import { TeamIssueDetail } from "./TeamIssueDetail";
+import { ListRow } from "./SplitView";
+import { formatEventTime, splitTitle, STATUS, StatusDot, teamProjectNames } from "./teamDisplay";
 import { TeamUpdates } from "./TeamUpdates";
 
 const scheduledTasksAtom = environmentAtomList("team-scheduled-tasks", (environmentId) =>
@@ -66,10 +58,8 @@ export function ForYou({
   const applications = briefing?.applications ?? [];
   const toApply = briefing?.toApply ?? [];
 
-  const selectedId = useSearch({ from: "/_chat/team" }).issue ?? null;
-  const selected = board?.issues.find((issue) => issue.id === selectedId);
-  const showIssue = (issue: number | null) =>
-    void navigate({ to: "/team", search: { view: "you", ...(issue ? { issue } : {}) } });
+  const showIssue = (issue: number) =>
+    void navigate({ to: "/team", search: { view: "issues", issue } });
   const openThread = (environmentId: EnvironmentId, threadId: ThreadId) =>
     void navigate({ to: "/$environmentId/$threadId", params: { environmentId, threadId } });
   const openSchedule = () => void navigate({ to: "/settings/scheduled-tasks" });
@@ -92,7 +82,7 @@ export function ForYou({
   const suggestions: readonly Suggestion[] = [
     // One is enough: the rest have their own card, and would leave no room for anything else.
     ...queue.slice(0, 1).map((issue) => ({
-      title: issue.title,
+      title: splitTitle(issue.title).heading,
       detail: `Waiting on you: #${issue.id}, ${STATUS[issue.status].label.toLowerCase()}`,
       open: () => showIssue(issue.id),
     })),
@@ -120,14 +110,7 @@ export function ForYou({
   };
   const issueCard = (issues: readonly TeamIssue[], empty: string): CardContent => ({
     count: issues.length,
-    body: (
-      <IssueRows
-        issues={issues}
-        empty={empty}
-        board={board}
-        onOpen={(issue) => showIssue(issue.id)}
-      />
-    ),
+    body: <IssueRows issues={issues} empty={empty} onOpen={(issue) => showIssue(issue.id)} />,
   });
 
   const content: Record<ForYouCardId, CardContent> = {
@@ -141,11 +124,6 @@ export function ForYou({
       body: personal ? (
         <TodayCard {...personal} suggestions={suggestions}>
           {briefing?.today ? <ChatMarkdown cwd={undefined} text={briefing.today} /> : null}
-          <dl className="mt-auto flex flex-wrap gap-x-6 gap-y-2 pt-2">
-            {board ? <Stat label="Agents working" value={agentsWork.length} /> : null}
-            <Stat label="Jobs to apply to" value={toApply.length} />
-            <Stat label="Applied" value={applications.length} />
-          </dl>
         </TodayCard>
       ) : (
         noList
@@ -300,37 +278,7 @@ export function ForYou({
     },
   };
 
-  return (
-    <>
-      <ForYouGrid content={content} hasBoard={board !== null} customizing={customizing} />
-      <Dialog open={selected !== undefined} onOpenChange={(open) => !open && showIssue(null)}>
-        <DialogPopup>
-          {selected && board && environmentId ? (
-            <>
-              <DialogHeader>
-                <DialogTitle>{selected.title}</DialogTitle>
-                <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                  {`#${selected.id} · ${selected.assignee === null ? "Free to claim" : displayName(selected.assignee)}`}
-                  <ProjectTag name={projectLabel(board, selected.project)} />
-                  <Badge variant={STATUS[selected.status].variant}>
-                    {STATUS[selected.status].label}
-                  </Badge>
-                </p>
-              </DialogHeader>
-              <DialogPanel>
-                <TeamIssueDetail
-                  key={selected.id}
-                  issue={selected}
-                  board={board}
-                  environmentId={environmentId}
-                />
-              </DialogPanel>
-            </>
-          ) : null}
-        </DialogPopup>
-      </Dialog>
-    </>
-  );
+  return <ForYouGrid content={content} hasBoard={board !== null} customizing={customizing} />;
 }
 
 /** Scheduled agents on every connected machine, with the Outbox brief apart from the rest. */
@@ -430,15 +378,6 @@ function Hint({ children }: { children: ReactNode }) {
   return <p className="text-sm text-muted-foreground">{children}</p>;
 }
 
-function Stat({ label, value }: { label: string; value: number }) {
-  return (
-    <div className="flex items-baseline gap-1.5 text-xs text-muted-foreground">
-      <dd className="text-base font-semibold text-foreground tabular-nums">{value}</dd>
-      <dt>{label}</dt>
-    </div>
-  );
-}
-
 function Rows({ empty, children }: { empty: string; children: readonly ReactNode[] }) {
   return children.length === 0 ? <Hint>{empty}</Hint> : <ul className="-mx-2">{children}</ul>;
 }
@@ -489,29 +428,20 @@ function Row({
 function IssueRows({
   issues,
   empty,
-  board,
   onOpen,
 }: {
   issues: readonly TeamIssue[];
   empty: string;
-  board: TeamBoard | null;
   onOpen: (issue: TeamIssue) => void;
 }) {
   return (
     <Rows empty={empty}>
       {issues.map((issue) => (
-        <Row
+        <ListRow
           key={issue.id}
-          title={issue.title}
-          detail={
-            <span className="mt-0.5 flex flex-wrap items-center gap-2">
-              {`#${issue.id}`}
-              <ProjectTag name={board ? projectLabel(board, issue.project) : issue.project} />
-            </span>
-          }
-          trailing={
-            <Badge variant={STATUS[issue.status].variant}>{STATUS[issue.status].label}</Badge>
-          }
+          wrap
+          leading={<StatusDot issue={issue} />}
+          title={splitTitle(issue.title).heading}
           onClick={() => onOpen(issue)}
         />
       ))}

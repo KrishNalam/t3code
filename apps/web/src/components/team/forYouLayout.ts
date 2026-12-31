@@ -1,9 +1,8 @@
 /* oxlint-disable t3code/no-untranslated-copy -- fork-only: catalog edits would conflict with every upstream sync */
 import { arrayMove } from "@dnd-kit/sortable";
 import * as Schema from "effect/Schema";
-import { useState } from "react";
 
-import { readLocalStorageValue, useLocalStorage } from "../../hooks/useLocalStorage";
+import { useLocalStorage } from "../../hooks/useLocalStorage";
 
 /** Every card For you can show. `team` cards need a team board. */
 export const FOR_YOU_CARDS = {
@@ -32,20 +31,18 @@ export interface ForYouCard {
   readonly size: ForYouCardSize;
 }
 
+/** On a wide screen the first six fill exactly one screen, and the rest one more row. */
 const DEFAULT_CARDS: readonly ForYouCard[] = [
   { id: "today", size: "large" },
   { id: "todos", size: "tall" },
+  { id: "waiting", size: "tall" },
   { id: "goals", size: "small" },
-  { id: "waiting", size: "wide" },
-  { id: "brief", size: "large" },
+  { id: "brief", size: "wide" },
   { id: "apply", size: "small" },
   { id: "applied", size: "small" },
-  { id: "agents", size: "wide" },
   { id: "hackathons", size: "small" },
-  { id: "projects", size: "small" },
+  { id: "agents", size: "small" },
   { id: "scheduled", size: "small" },
-  { id: "alerts", size: "small" },
-  { id: "free", size: "wide" },
 ];
 
 // Plain ids, so a card that a later version drops doesn't throw away the whole layout.
@@ -55,18 +52,9 @@ const isKnown = (card: {
   readonly size: ForYouCardSize;
 }): card is ForYouCard => Object.hasOwn(FOR_YOU_CARDS, card.id);
 
-/** A layout saved before Goals existed gets the card once. After that it can be removed. */
-function initialCards(): typeof SavedCards.Type {
-  const earlier = readLocalStorageValue("for-you:cards", [], SavedCards);
-  if (earlier.length === 0) return DEFAULT_CARDS;
-  const at = earlier.findIndex((card) => card.id === "todos") + 1;
-  return [...earlier.slice(0, at), { id: "goals", size: "small" }, ...earlier.slice(at)];
-}
-
 /** Which cards this device shows, in order. */
 export function useForYouLayout() {
-  const [initial] = useState(initialCards);
-  const [saved, setSaved] = useLocalStorage("for-you:cards-2", initial, SavedCards);
+  const [saved, setSaved] = useLocalStorage("for-you:desktop-cards", DEFAULT_CARDS, SavedCards);
   const cards = saved.filter(isKnown);
   return {
     cards,

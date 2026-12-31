@@ -17,7 +17,19 @@ import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Textarea } from "../ui/textarea";
 import { ProjectPicker } from "./NewIdeaForm";
-import { commandError, displayName, ErrorNote, Field, LinkOrPath } from "./teamDisplay";
+import { DetailColumns, DetailSection } from "./SplitView";
+import {
+  commandError,
+  displayName,
+  ErrorNote,
+  Field,
+  LinkOrPath,
+  projectLabel,
+  ProjectTag,
+  splitTitle,
+  STATUS,
+  StatusDot,
+} from "./teamDisplay";
 import { IssueHistory } from "./TeamUpdates";
 import { teamEnvironment } from "./useTeamBoard";
 import { useTeamChat } from "./useTeamChat";
@@ -35,7 +47,66 @@ const ACTION_LABELS: Record<TeamIssueAction, string> = {
   plan: "Make it an issue",
 };
 
+const NOTE_LABELS: Partial<Record<TeamIssueAction, string>> = {
+  submit: "What you did, and how to check it",
+  block: "What's in the way",
+  fail: "What's still wrong",
+};
+
 export function TeamIssueDetail({
+  issue,
+  board,
+  environmentId,
+}: {
+  issue: TeamIssue;
+  board: TeamBoard;
+  environmentId: EnvironmentId;
+}) {
+  const { heading, body } = splitTitle(issue.title);
+  return (
+    <article className="flex flex-col gap-5">
+      <header className="flex flex-col gap-2">
+        <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <StatusDot issue={issue} />
+          {`${isRoughIdea(issue) ? "Rough idea" : STATUS[issue.status].label} · #${issue.id} · ${issue.assignee === null ? "Free to claim" : displayName(issue.assignee, board.viewer)}`}
+          <ProjectTag name={projectLabel(board, issue.project)} />
+        </p>
+        <h2 className="text-lg font-semibold tracking-tight text-balance break-words" dir="auto">
+          {heading}
+        </h2>
+      </header>
+      <IssueActions issue={issue} board={board} environmentId={environmentId} />
+      <DetailColumns
+        aside={
+          <DetailSection title="Activity">
+            <IssueHistory
+              viewer={board.viewer}
+              events={board.events.filter((event) => event.issueId === issue.id)}
+            />
+          </DetailSection>
+        }
+      >
+        {body ? (
+          <p className="max-w-prose whitespace-pre-wrap break-words" dir="auto">
+            {body}
+          </p>
+        ) : null}
+        {isRoughIdea(issue) ? (
+          <PlanIdea issue={issue} board={board} environmentId={environmentId} />
+        ) : issue.acceptance ? (
+          <DetailSection title="Done when">
+            <p className="max-w-prose whitespace-pre-wrap break-words" dir="auto">
+              {issue.acceptance}
+            </p>
+          </DetailSection>
+        ) : null}
+        <WorkPlace issue={issue} board={board} environmentId={environmentId} />
+      </DetailColumns>
+    </article>
+  );
+}
+
+function IssueActions({
   issue,
   board,
   environmentId,
@@ -46,6 +117,8 @@ export function TeamIssueDetail({
 }) {
   const noteId = useId();
   const act = useAtomCommand(teamEnvironment.act, { reportFailure: false });
+  /** The action whose note is being written. */
+  const [noting, setNoting] = useState<TeamIssueAction | null>(null);
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -57,65 +130,66 @@ export function TeamIssueDetail({
     setError(null);
     const result = await act({ environmentId, input: { issueId: issue.id, action, note } });
     setSaving(false);
-    if (result._tag === "Failure") setError(commandError(result));
-    // Keeps what was typed while this saved.
-    else setNote((current) => (current === note ? "" : current));
+    if (result._tag === "Failure") return setError(commandError(result));
+    setNote("");
+    setNoting(null);
   };
+  if (actions.length === 0) {
+    return (
+      <p className="text-xs text-muted-foreground">
+        {issue.status === "review"
+          ? "Someone else on the team has to check this."
+          : issue.status === "done"
+            ? `Only ${displayName(issue.assignee ?? "", board.viewer)} can reopen this.`
+            : `${displayName(issue.assignee ?? "", board.viewer)} is on this.`}
+      </p>
+    );
+  }
   return (
-    <div className="flex flex-col gap-4 text-sm">
-      {issue.acceptance ? (
-        <div>
-          <h3 className="text-xs font-medium text-muted-foreground">Done when</h3>
-          <p className="whitespace-pre-wrap break-words" dir="auto">
-            {issue.acceptance}
-          </p>
-        </div>
-      ) : null}
-      {isRoughIdea(issue) ? (
-        <PlanIdea issue={issue} board={board} environmentId={environmentId} />
-      ) : null}
-      <WorkPlace issue={issue} board={board} environmentId={environmentId} />
-      <IssueHistory events={board.events.filter((event) => event.issueId === issue.id)} />
-      {actions.length === 0 ? (
-        <p className="text-xs text-muted-foreground">
-          {issue.status === "review"
-            ? "Someone else on the team has to check this."
-            : issue.status === "done"
-              ? `Only ${displayName(issue.assignee ?? "")} can reopen this.`
-              : `${displayName(issue.assignee ?? "")} is on this.`}
-        </p>
-      ) : (
-        <div className="flex flex-col gap-2">
-          {actions.some(teamActionNeedsNote) ? (
-            <>
-              <Label htmlFor={noteId}>Note for the team</Label>
-              <Textarea
-                id={noteId}
-                value={note}
-                maxLength={2000}
-                onChange={(event) => setNote(event.target.value)}
-                placeholder="What you did, what you saw, or what's in the way"
-              />
-            </>
-          ) : null}
-          <div className="flex flex-wrap gap-2">
-            {actions.map((action, index) => (
-              <Button
-                key={action}
-                size="sm"
-                variant={index === 0 ? "default" : "outline"}
-                disabled={saving || (teamActionNeedsNote(action) && note.trim() === "")}
-                onClick={() => void run(action)}
-              >
-                {ACTION_LABELS[action]}
-              </Button>
-            ))}
-            {issue.status === "open" || issue.status === "assigned" ? (
-              <Button size="sm" variant="outline" onClick={() => void startIssue(issue, project)}>
-                Give to an agent
-              </Button>
-            ) : null}
+    <div className="flex flex-col gap-2">
+      {noting !== null && actions.includes(noting) ? (
+        <form
+          className="flex max-w-prose flex-col gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (note.trim() !== "" && !saving) void run(noting);
+          }}
+        >
+          <Label htmlFor={noteId}>{NOTE_LABELS[noting] ?? "Note for the team"}</Label>
+          <Textarea
+            id={noteId}
+            autoFocus
+            value={note}
+            maxLength={2000}
+            onChange={(event) => setNote(event.target.value)}
+          />
+          <div className="flex gap-2">
+            <Button size="sm" type="submit" disabled={saving || note.trim() === ""}>
+              {ACTION_LABELS[noting]}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setNoting(null)}>
+              Cancel
+            </Button>
           </div>
+        </form>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          {actions.map((action, index) => (
+            <Button
+              key={action}
+              size="sm"
+              variant={index === 0 ? "default" : "outline"}
+              disabled={saving}
+              onClick={() => (teamActionNeedsNote(action) ? setNoting(action) : void run(action))}
+            >
+              {ACTION_LABELS[action]}
+            </Button>
+          ))}
+          {issue.status === "open" || issue.status === "assigned" ? (
+            <Button size="sm" variant="outline" onClick={() => void startIssue(issue, project)}>
+              Give to an agent
+            </Button>
+          ) : null}
         </div>
       )}
       <ErrorNote>{error}</ErrorNote>
@@ -217,8 +291,7 @@ function WorkPlace({
     setDraft(null);
   };
   return (
-    <div className="flex flex-col gap-1">
-      <h3 className="text-xs font-medium text-muted-foreground">Where to work</h3>
+    <DetailSection title="Where to work">
       {draft === null ? (
         <div className="flex flex-wrap items-center gap-2">
           {place ? (
@@ -261,6 +334,6 @@ function WorkPlace({
         </form>
       )}
       <ErrorNote>{error}</ErrorNote>
-    </div>
+    </DetailSection>
   );
 }

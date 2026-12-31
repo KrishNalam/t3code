@@ -2,7 +2,7 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { TeamBoard, TeamProject } from "@t3tools/contracts/team";
 import { findTeamProject, teamProjectStage } from "@t3tools/shared/teamBoard";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -12,7 +12,16 @@ import { DialogFooter, DialogHeader, DialogPanel, DialogTitle } from "../ui/dial
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Textarea } from "../ui/textarea";
-import { commandError, ErrorNote, Field, LinkOrPath, PROJECT_STAGE } from "./teamDisplay";
+import { DetailColumns, DetailSection, ListGroup, ListRow, SplitView } from "./SplitView";
+import {
+  commandError,
+  ErrorNote,
+  Field,
+  LinkOrPath,
+  PROJECT_STAGE,
+  splitTitle,
+  StatusDot,
+} from "./teamDisplay";
 import { teamEnvironment } from "./useTeamBoard";
 import { useTeamChat } from "./useTeamChat";
 
@@ -29,46 +38,73 @@ export function TeamProjects({
   environmentId: EnvironmentId;
   onPublish: (project: TeamProject | null) => void;
 }) {
-  const planned = board.projects.filter((project) => teamProjectStage(project) === "notStarted");
-  const started = board.projects.filter((project) => teamProjectStage(project) !== "notStarted");
-  const cards = (projects: readonly TeamProject[]) => (
-    <ul className="flex flex-col gap-3">
-      {projects.map((project) => (
-        <ProjectCard
-          key={project.name}
-          project={project}
-          board={board}
-          environmentId={environmentId}
-          onPublish={onPublish}
-        />
-      ))}
-    </ul>
-  );
+  const navigate = useNavigate();
+  const chosenName = useSearch({ from: "/_chat/team" }).project;
+  const show = (project: string | null) =>
+    void navigate({ to: "/team", search: { view: "projects", ...(project ? { project } : {}) } });
+  const groups = [
+    {
+      title: "Working projects",
+      projects: board.projects.filter((project) => teamProjectStage(project) !== "notStarted"),
+    },
+    {
+      title: "Not started",
+      projects: board.projects.filter((project) => teamProjectStage(project) === "notStarted"),
+    },
+  ].filter(({ projects }) => projects.length > 0);
+  const chosen = findTeamProject(board.projects, chosenName ?? "");
+  const selected = chosen ?? groups[0]?.projects[0];
   return (
-    <>
-      <section className="flex flex-col gap-3">
-        <h2 className="text-sm font-medium">{`Working projects · ${started.length}`}</h2>
-        {started.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No projects here yet.</p>
-        ) : (
-          cards(started)
-        )}
-      </section>
-      <section className="flex flex-col gap-3">
-        <h2 className="text-sm font-medium">{`Not started · ${planned.length}`}</h2>
-        {planned.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            Nothing planned. Add a project without a link and it waits here.
+    <SplitView
+      list={
+        groups.length === 0 ? (
+          <p className="px-2 py-3 text-sm text-muted-foreground">
+            No projects yet. One without a link waits under Not started.
           </p>
         ) : (
-          cards(planned)
-        )}
-      </section>
-    </>
+          groups.map(({ title, projects }) => (
+            <ListGroup key={title} title={title} count={projects.length}>
+              {projects.map((project) => (
+                <ListRow
+                  key={project.name}
+                  title={project.name}
+                  trailing={
+                    <span className="shrink-0 text-xs text-muted-foreground">
+                      {[openIssues(board, project).length || null, project.kind || null]
+                        .map((part) => (typeof part === "number" ? `${part} open` : part))
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  }
+                  selected={project === selected}
+                  onClick={() => show(project.name)}
+                />
+              ))}
+            </ListGroup>
+          ))
+        )
+      }
+      detail={
+        selected ? (
+          <ProjectDetail
+            key={selected.name}
+            project={selected}
+            board={board}
+            environmentId={environmentId}
+            onPublish={onPublish}
+          />
+        ) : null
+      }
+      detailOpen={chosen !== undefined}
+      onBack={() => show(null)}
+    />
   );
 }
 
-function ProjectCard({
+const openIssues = (board: TeamBoard, project: TeamProject) =>
+  board.issues.filter((issue) => issue.status !== "done" && sameName(issue.project, project.name));
+
+function ProjectDetail({
   project,
   board,
   environmentId,
@@ -82,78 +118,38 @@ function ProjectCard({
   const navigate = useNavigate();
   const { setUpProject } = useTeamChat(environmentId);
   const remove = useAtomCommand(teamEnvironment.removeProject, { reportFailure: false });
-  const [showSetup, setShowSetup] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const issues = board.issues.filter(
-    (issue) => issue.status !== "done" && sameName(issue.project, project.name),
-  ).length;
+  const issues = openIssues(board, project);
   const mine = project.owner === board.viewer;
   const stage = teamProjectStage(project);
   return (
-    <li className="flex flex-col gap-3 rounded-lg border p-4 text-sm">
-      <div className="flex flex-col gap-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <h3 className="min-w-0 break-words font-medium" dir="auto">
-            {project.name}
-          </h3>
-          {stage === "notStarted" ? null : (
-            <Badge variant={PROJECT_STAGE[stage].variant}>
-              {project.version || PROJECT_STAGE[stage].label}
-            </Badge>
-          )}
-          {project.kind ? <Badge variant="outline">{project.kind}</Badge> : null}
-        </div>
+    <article className="flex flex-col gap-5">
+      <header className="flex flex-col gap-2">
+        <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <Badge variant={PROJECT_STAGE[stage].variant}>
+            {project.version || PROJECT_STAGE[stage].label}
+          </Badge>
+          {[project.kind, `By ${mine ? "you" : project.owner}`].filter(Boolean).join(" · ")}
+        </p>
+        <h2 className="text-lg font-semibold tracking-tight break-words" dir="auto">
+          {project.name}
+        </h2>
         {project.about ? (
-          <p className="break-words" dir="auto">
+          <p className="max-w-prose text-sm break-words" dir="auto">
             {project.about}
           </p>
         ) : null}
-        <p className="text-xs text-muted-foreground">
-          {`By ${mine ? "you" : project.owner} · Updated ${new Date(
-            project.publishedAtMs,
-          ).toLocaleDateString(undefined, { dateStyle: "medium" })}`}
-          {project.link ? (
-            <>
-              {" · "}
-              <LinkOrPath value={project.link} />
-            </>
-          ) : null}
-        </p>
-      </div>
-      {showSetup ? (
-        <p className="whitespace-pre-wrap break-words rounded-md bg-muted/40 p-3" dir="auto">
-          {project.setup}
-        </p>
-      ) : null}
+      </header>
       <div className="flex flex-wrap items-center gap-2">
         {stage === "ready" ? (
           <Button size="sm" onClick={() => void setUpProject(project)}>
             Set up with an agent
           </Button>
         ) : null}
-        {project.setup ? (
-          <Button
-            size="sm"
-            variant="outline"
-            aria-expanded={showSetup}
-            onClick={() => setShowSetup(!showSetup)}
-          >
-            {showSetup ? "Hide setup steps" : "Setup steps"}
-          </Button>
-        ) : null}
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() =>
-            void navigate({ to: "/team", search: { view: "issues", project: project.name } })
-          }
-        >
-          {issues === 0 ? "Issues" : `${issues} open ${issues === 1 ? "issue" : "issues"}`}
-        </Button>
         {mine ? (
           <>
-            <Button size="sm" variant="ghost" onClick={() => onPublish(project)}>
+            <Button size="sm" variant="outline" onClick={() => onPublish(project)}>
               Update
             </Button>
             <Button
@@ -173,7 +169,49 @@ function ProjectCard({
         ) : null}
       </div>
       <ErrorNote>{error}</ErrorNote>
-    </li>
+      <DetailColumns
+        aside={
+          <>
+            {project.link ? (
+              <DetailSection title="Where it is">
+                <LinkOrPath value={project.link} />
+              </DetailSection>
+            ) : null}
+            <DetailSection title="Last updated">
+              {new Date(project.publishedAtMs).toLocaleDateString(undefined, {
+                dateStyle: "medium",
+              })}
+            </DetailSection>
+          </>
+        }
+      >
+        <DetailSection title={`Open ideas · ${issues.length}`}>
+          {issues.length === 0 ? (
+            <p className="text-muted-foreground">None right now.</p>
+          ) : (
+            <ul className="-mx-2">
+              {issues.map((issue) => (
+                <ListRow
+                  key={issue.id}
+                  leading={<StatusDot issue={issue} />}
+                  title={splitTitle(issue.title).heading}
+                  onClick={() =>
+                    void navigate({ to: "/team", search: { view: "issues", issue: issue.id } })
+                  }
+                />
+              ))}
+            </ul>
+          )}
+        </DetailSection>
+        {project.setup ? (
+          <DetailSection title="Setup steps">
+            <p className="max-w-prose whitespace-pre-wrap break-words" dir="auto">
+              {project.setup}
+            </p>
+          </DetailSection>
+        ) : null}
+      </DetailColumns>
+    </article>
   );
 }
 

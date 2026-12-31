@@ -1,16 +1,14 @@
 /* oxlint-disable t3code/no-untranslated-copy -- fork-only: catalog edits would conflict with every upstream sync */
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { PersonalItem, TeamBoard, TeamIssue, TeamProject } from "@t3tools/contracts/team";
-import { findTeamProject, isRoughIdea } from "@t3tools/shared/teamBoard";
+import { isRoughIdea } from "@t3tools/shared/teamBoard";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { ChevronRightIcon, LayoutGridIcon, PlusIcon } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { LayoutGridIcon, PlusIcon } from "lucide-react";
+import { useState } from "react";
 
 import { isElectron } from "~/env";
-import { cn } from "../../lib/utils";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup } from "../ui/dialog";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
@@ -19,14 +17,8 @@ import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { ForYou } from "./ForYou";
 import { NewIdeaForm } from "./NewIdeaForm";
-import {
-  displayName,
-  LinkOrPath,
-  NO_PROJECT,
-  projectLabel,
-  STATUS,
-  teamProjectNames,
-} from "./teamDisplay";
+import { ListGroup, ListRow, SplitView } from "./SplitView";
+import { NO_PROJECT, projectLabel, splitTitle, StatusDot, teamProjectNames } from "./teamDisplay";
 import { PublishProjectForm, TeamProjects } from "./TeamProjects";
 import { TeamIssueDetail } from "./TeamIssueDetail";
 import { DEFAULT_TEAM_VIEW, type TeamView } from "./teamSearch";
@@ -41,10 +33,9 @@ const VIEW_TITLES: Record<TeamView, string> = {
 };
 
 const ISSUE_FILTERS = [
-  { value: "active", label: "All open" },
+  { value: "active", label: "All" },
   { value: "issues", label: "Issues" },
   { value: "rough", label: "Rough ideas" },
-  { value: "unclaimed", label: "Free to claim" },
   { value: "done", label: "Done" },
 ] as const;
 type IssueFilter = (typeof ISSUE_FILTERS)[number]["value"];
@@ -53,22 +44,25 @@ const FILTERS: Record<IssueFilter, (issue: TeamIssue) => boolean> = {
   active: (issue) => issue.status !== "done",
   issues: (issue) => issue.status !== "done" && !isRoughIdea(issue),
   rough: isRoughIdea,
-  unclaimed: (issue) => issue.status === "open",
   done: (issue) => issue.status === "done",
 };
 
-const CATEGORIES = [
+/** From most to least in need of someone. Every issue is in exactly one. */
+const STAGES: readonly {
+  readonly title: string;
+  readonly includes: (issue: TeamIssue) => boolean;
+}[] = [
+  { title: "Needs check", includes: (issue) => issue.status === "review" },
+  { title: "Blocked", includes: (issue) => issue.status === "blocked" },
+  { title: "In progress", includes: (issue) => issue.status === "inProgress" },
   {
-    title: "Issues",
-    about: "Part of a project, with a clear finish. Ready to be picked up.",
-    includes: (issue: TeamIssue) => !isRoughIdea(issue),
+    title: "Ready to pick up",
+    includes: (issue) =>
+      (issue.status === "open" || issue.status === "assigned") && !isRoughIdea(issue),
   },
-  {
-    title: "Rough ideas",
-    about: "Still missing a project or a clear finish. Open one to fill it in.",
-    includes: isRoughIdea,
-  },
-] as const;
+  { title: "Rough ideas", includes: isRoughIdea },
+  { title: "Done", includes: (issue) => issue.status === "done" },
+];
 
 export function TeamPage() {
   const view = useSearch({ from: "/_chat/team" }).view ?? DEFAULT_TEAM_VIEW;
@@ -119,43 +113,39 @@ export function TeamPage() {
             </Button>
           )}
         </WorkspacePageHeader>
-        <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
+        {query.error ? (
           <div
-            className={cn(
-              "mx-auto flex w-full flex-col gap-8 px-4 py-6",
-              view === "you" ? "max-w-7xl" : "max-w-3xl",
-            )}
+            className="flex flex-wrap items-center gap-3 border-b px-4 py-2 text-sm"
+            role="alert"
           >
-            {query.error ? (
-              <div className="flex flex-wrap items-center gap-3 text-sm" role="alert">
-                <p className="min-w-48 flex-1">
-                  {query.error}
-                  {board ? " What you see may be out of date." : ""}
-                </p>
-                <Button size="sm" variant="outline" onClick={query.refresh}>
-                  Try again
-                </Button>
-              </div>
-            ) : null}
-            {boardView}
-            {board || query.error ? null : (
-              <p className="text-sm text-muted-foreground">
-                {environmentId === null || query.isSuccess
-                  ? "No team board on your connected machines. Connect the one your Treehouse team uses in Settings, under Environments."
-                  : "Loading the board…"}
-              </p>
-            )}
-            {view === "you" ? (
-              <ForYou
-                board={board}
-                environmentId={environmentId}
-                result={query.data}
-                customizing={customizing}
-                onShare={(item) => setCreating({ from: item })}
-              />
-            ) : null}
+            <p className="min-w-48 flex-1">
+              {query.error}
+              {board ? " What you see may be out of date." : ""}
+            </p>
+            <Button size="sm" variant="outline" onClick={query.refresh}>
+              Try again
+            </Button>
           </div>
-        </div>
+        ) : null}
+        {board || query.error ? null : (
+          <p className="px-4 py-3 text-sm text-muted-foreground">
+            {environmentId === null || query.isSuccess
+              ? "No team board on your connected machines. Connect the one your Treehouse team uses in Settings, under Environments."
+              : "Loading the board…"}
+          </p>
+        )}
+        {boardView}
+        {view === "you" ? (
+          <div className="min-h-0 flex-1 overflow-y-auto p-4">
+            <ForYou
+              board={board}
+              environmentId={environmentId}
+              result={query.data}
+              customizing={customizing}
+              onShare={(item) => setCreating({ from: item })}
+            />
+          </div>
+        ) : null}
       </div>
       {board && environmentId ? (
         <Dialog open={creating !== null} onOpenChange={(open) => !open && setCreating(null)}>
@@ -193,12 +183,6 @@ export function TeamPage() {
 
 const ALL_PROJECTS = "";
 
-/** Issues under their project, with those that have none last. */
-function issuesByProject(board: TeamBoard, issues: readonly TeamIssue[]) {
-  const groups = Map.groupBy(issues, (issue) => projectLabel(board, issue.project));
-  return [...groups].toSorted(([a], [b]) => Number(!a) - Number(!b) || a.localeCompare(b));
-}
-
 function BoardView({
   board,
   environmentId,
@@ -210,173 +194,127 @@ function BoardView({
   view: Exclude<TeamView, "you">;
   onPublish: (project: TeamProject | null) => void;
 }) {
-  const navigate = useNavigate();
-  const search = useSearch({ from: "/_chat/team" });
-  const selectedId = search.issue ?? null;
-  const project = search.project ?? ALL_PROJECTS;
-  const [filter, setFilter] = useState<IssueFilter>("active");
-  const show = (next: { issue?: number | null; project?: string }) => {
-    const issue = next.issue === undefined ? selectedId : next.issue;
-    const only = next.project ?? project;
-    void navigate({
-      to: "/team",
-      search: { view, ...(issue ? { issue } : {}), ...(only ? { project: only } : {}) },
-    });
-  };
-  const listProps = {
-    board,
-    environmentId,
-    selectedId,
-    onSelect: (issue: number | null) => show({ issue }),
-  };
   switch (view) {
-    case "issues": {
-      // An opened issue stays in view after an action moves it out of the filter.
-      const shown = board.issues.filter(
-        (issue) =>
-          issue.id === selectedId ||
-          (FILTERS[filter](issue) &&
-            (project === ALL_PROJECTS ||
-              (project === NO_PROJECT
-                ? issue.project === ""
-                : issue.project.toLowerCase() === project.toLowerCase()))),
-      );
-      return (
-        <div className="flex flex-col gap-6">
-          <div className="flex flex-wrap items-center gap-2">
-            <ToggleGroup
-              aria-label="Filter issues"
-              value={[filter]}
-              onValueChange={(value) => {
-                const next = ISSUE_FILTERS.find((option) => option.value === value[0]);
-                if (next) setFilter(next.value);
-              }}
-            >
-              {ISSUE_FILTERS.map((option) => (
-                <Toggle key={option.value} value={option.value}>
-                  {option.label}
-                </Toggle>
-              ))}
-            </ToggleGroup>
-            <Select
-              value={project}
-              onValueChange={(next) => show({ issue: null, project: next ?? ALL_PROJECTS })}
-            >
-              <SelectTrigger size="sm" className="w-auto" aria-label="Project">
-                <SelectValue>{project || "All projects"}</SelectValue>
-              </SelectTrigger>
-              <SelectPopup>
-                <SelectItem value={ALL_PROJECTS}>All projects</SelectItem>
-                {teamProjectNames(board).map((name) => (
-                  <SelectItem key={name} value={name}>
-                    {name}
-                  </SelectItem>
-                ))}
-                <SelectItem value={NO_PROJECT}>{NO_PROJECT}</SelectItem>
-              </SelectPopup>
-            </Select>
-          </div>
-          {shown.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Nothing here.</p>
-          ) : null}
-          {CATEGORIES.map(({ title, about, includes }) => {
-            const issues = shown.filter(includes);
-            return issues.length === 0 ? null : (
-              <section key={title} className="flex flex-col gap-4">
-                <div>
-                  <h2 className="text-base font-semibold">
-                    {title}{" "}
-                    <span className="text-sm font-normal text-muted-foreground tabular-nums">
-                      {issues.length}
-                    </span>
-                  </h2>
-                  <p className="text-xs text-muted-foreground">{about}</p>
-                </div>
-                {issuesByProject(board, issues).map(([name, group]) => (
-                  <ProjectGroup key={name} board={board} name={name}>
-                    <IssueList issues={group} {...listProps} />
-                  </ProjectGroup>
-                ))}
-              </section>
-            );
-          })}
-        </div>
-      );
-    }
+    case "issues":
+      return <Ideas board={board} environmentId={environmentId} />;
     case "projects":
       return <TeamProjects board={board} environmentId={environmentId} onPublish={onPublish} />;
     case "updates":
-      return <TeamUpdates board={board} />;
+      return (
+        <div className="min-h-0 flex-1 overflow-y-auto p-4">
+          <TeamUpdates board={board} />
+        </div>
+      );
   }
 }
 
-function ProjectGroup({
-  board,
-  name,
-  children,
-}: {
-  board: TeamBoard;
-  name: string;
-  children: ReactNode;
-}) {
-  const link = findTeamProject(board.projects, name)?.link;
-  return (
-    <section className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-baseline gap-x-3 text-xs text-muted-foreground">
-        <h3 className="text-sm font-medium text-foreground" dir="auto">
-          {name || NO_PROJECT}
-        </h3>
-        {link ? <LinkOrPath value={link} /> : null}
-      </div>
-      {children}
-    </section>
+function Ideas({ board, environmentId }: { board: TeamBoard; environmentId: EnvironmentId }) {
+  const navigate = useNavigate();
+  const search = useSearch({ from: "/_chat/team" });
+  const project = search.project ?? ALL_PROJECTS;
+  const [filter, setFilter] = useState<IssueFilter>("active");
+  const show = (issue: number | null, only = project) =>
+    void navigate({
+      to: "/team",
+      search: {
+        view: "issues",
+        ...(issue ? { issue } : {}),
+        ...(only ? { project: only } : {}),
+      },
+    });
+  const chosen = board.issues.find((issue) => issue.id === search.issue);
+  const shown = board.issues.filter(
+    (issue) =>
+      // An opened issue stays in the list after an action moves it out of the filter.
+      issue === chosen ||
+      (FILTERS[filter](issue) &&
+        (project === ALL_PROJECTS ||
+          (project === NO_PROJECT
+            ? issue.project === ""
+            : issue.project.toLowerCase() === project.toLowerCase()))),
   );
-}
-
-interface IssueListProps {
-  readonly board: TeamBoard;
-  readonly environmentId: EnvironmentId;
-  readonly issues: readonly TeamIssue[];
-  readonly selectedId: number | null;
-  readonly onSelect: (id: number | null) => void;
-}
-
-function IssueList({ board, environmentId, issues, selectedId, onSelect }: IssueListProps) {
+  const groups = STAGES.map(({ title, includes }) => ({
+    title,
+    issues: shown.filter(includes),
+  })).filter(({ issues }) => issues.length > 0);
+  const selected = chosen ?? groups[0]?.issues[0];
   return (
-    <ul className="divide-y overflow-hidden rounded-lg border">
-      {issues.map((issue) => {
-        const open = issue.id === selectedId;
-        const status = STATUS[issue.status];
-        return (
-          <li key={issue.id}>
-            <button
-              type="button"
-              aria-expanded={open}
-              onClick={() => onSelect(open ? null : issue.id)}
-              className="flex w-full cursor-pointer items-center gap-3 px-3 py-2.5 text-left hover:bg-accent/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-            >
-              <ChevronRightIcon
-                aria-hidden
-                className={cn("size-3.5 shrink-0 text-muted-foreground", open && "rotate-90")}
-              />
-              <span className="min-w-0 flex-1">
-                <span className="block break-words text-sm" dir="auto">
-                  {issue.title}
-                </span>
-                <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                  {`#${issue.id} · ${issue.assignee === null ? "Free to claim" : displayName(issue.assignee)}`}
-                </span>
-              </span>
-              <Badge variant={status.variant}>{status.label}</Badge>
-            </button>
-            {open ? (
-              <div className="border-t bg-muted/24 px-4 py-4 sm:pl-10">
-                <TeamIssueDetail issue={issue} board={board} environmentId={environmentId} />
-              </div>
-            ) : null}
-          </li>
-        );
-      })}
-    </ul>
+    <SplitView
+      toolbar={
+        <>
+          <ToggleGroup
+            aria-label="Filter ideas"
+            value={[filter]}
+            onValueChange={(value) => {
+              const next = ISSUE_FILTERS.find((option) => option.value === value[0]);
+              if (!next) return;
+              setFilter(next.value);
+              if (chosen) show(null);
+            }}
+          >
+            {ISSUE_FILTERS.map((option) => (
+              <Toggle key={option.value} value={option.value}>
+                {option.label}
+              </Toggle>
+            ))}
+          </ToggleGroup>
+          <Select value={project} onValueChange={(next) => show(null, next ?? ALL_PROJECTS)}>
+            <SelectTrigger size="sm" className="w-auto" aria-label="Project">
+              <SelectValue>{project || "All projects"}</SelectValue>
+            </SelectTrigger>
+            <SelectPopup>
+              <SelectItem value={ALL_PROJECTS}>All projects</SelectItem>
+              {teamProjectNames(board).map((name) => (
+                <SelectItem key={name} value={name}>
+                  {name}
+                </SelectItem>
+              ))}
+              <SelectItem value={NO_PROJECT}>{NO_PROJECT}</SelectItem>
+            </SelectPopup>
+          </Select>
+        </>
+      }
+      list={
+        groups.length === 0 ? (
+          <p className="px-2 py-3 text-sm text-muted-foreground">Nothing here.</p>
+        ) : (
+          groups.map(({ title, issues }) => (
+            <ListGroup key={title} title={title} count={issues.length}>
+              {issues.map((issue) => (
+                <ListRow
+                  key={issue.id}
+                  leading={<StatusDot issue={issue} />}
+                  title={splitTitle(issue.title).heading}
+                  trailing={
+                    issue.project && project === ALL_PROJECTS ? (
+                      <span
+                        className="max-w-32 shrink-0 truncate text-xs text-muted-foreground"
+                        dir="auto"
+                      >
+                        {projectLabel(board, issue.project)}
+                      </span>
+                    ) : null
+                  }
+                  selected={issue === selected}
+                  onClick={() => show(issue.id)}
+                />
+              ))}
+            </ListGroup>
+          ))
+        )
+      }
+      detail={
+        selected ? (
+          <TeamIssueDetail
+            key={selected.id}
+            issue={selected}
+            board={board}
+            environmentId={environmentId}
+          />
+        ) : null
+      }
+      detailOpen={chosen !== undefined}
+      onBack={() => show(null)}
+    />
   );
 }

@@ -114,7 +114,7 @@ export function ForYouGrid({
       <DndContext sensors={sensors} collisionDetection={pointerWithin} onDragEnd={handleDragEnd}>
         {/* Cards differ in size, so they only move once dropped. */}
         <SortableContext items={ids} strategy={() => null}>
-          <div className="grid grid-cols-1 gap-4 @2xl:auto-rows-[15rem] @2xl:grid-flow-dense @2xl:grid-cols-2 @4xl:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 @2xl:auto-rows-[max(12rem,calc((100dvh-var(--workspace-topbar-height)-3.5rem)/3))] @2xl:grid-flow-dense @2xl:grid-cols-2 @4xl:grid-cols-3 @5xl:grid-cols-4">
             {cards.map((card, index) => (
               <GridCard
                 key={card.id}
@@ -165,7 +165,7 @@ function GridCard({
       style={{ transform: CSS.Translate.toString(transform) }}
       className={cn(
         "flex max-h-112 min-w-0 flex-col overflow-hidden rounded-xl border bg-card @2xl:max-h-none",
-        content.accent && "border-success/20 bg-success/5",
+        content.accent && "bg-accent/40",
         SIZES[card.size].className,
         isDragging && "relative z-10 bg-background shadow-lg",
         isOver && !isDragging && "ring-2 ring-ring",
