@@ -86,9 +86,10 @@ export function ForYou({
   const names = [
     ...new Set([
       // Projects nobody has started have no link yet.
-      ...(board ? teamProjectNames(board) : []).filter(
-        (name) => findTeamProject(board?.projects ?? [], name)?.link !== "",
-      ),
+      ...(board
+        ? [...board.projects.map((project) => project.name), ...teamProjectNames(board)]
+        : []
+      ).filter((name) => findTeamProject(board?.projects ?? [], name)?.link !== ""),
       ...projects.map((p) => p.title).filter((name) => !/^(no project|daily brief)$/i.test(name)),
     ]),
   ].toSorted((a, b) => a.localeCompare(b));

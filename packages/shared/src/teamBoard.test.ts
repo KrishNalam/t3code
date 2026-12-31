@@ -120,6 +120,7 @@ it("lists the owner's newest version of a project, whatever others post about it
       version: "1.1",
       setup: "Install it.\nLink: not a field here",
       publishedAtMs: 1000,
+      private: false,
     },
   ]);
   expect(board("alex", ["alex"], [...entries, remove("alex")]).projects).toEqual([]);

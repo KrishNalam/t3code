@@ -12,11 +12,14 @@ import { DialogFooter, DialogHeader, DialogPanel, DialogTitle } from "../ui/dial
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Textarea } from "../ui/textarea";
+import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { commandError, ErrorNote, Field, LinkOrPath, PROJECT_STAGE } from "./teamDisplay";
 import { teamEnvironment } from "./useTeamBoard";
 import { useTeamChat } from "./useTeamChat";
 
 const KINDS = ["App", "Browser add-on", "Scheduled agent", "Tool", "Other"];
+
+const AUDIENCES = ["Private: only you", "Public: everyone on the team"] as const;
 
 const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
@@ -29,13 +32,17 @@ export function TeamProjects({
   environmentId: EnvironmentId;
   onPublish: (project: TeamProject | null) => void;
 }) {
-  const planned = board.projects.filter((project) => teamProjectStage(project) === "notStarted");
-  const started = board.projects.filter((project) => teamProjectStage(project) !== "notStarted");
+  const [audience, setAudience] = useState<"private" | "public">("private");
+  const mine = board.projects.filter((project) => project.private);
+  const everyones = board.projects.filter((project) => !project.private);
+  const shown = audience === "private" ? mine : everyones;
+  const planned = shown.filter((project) => teamProjectStage(project) === "notStarted");
+  const started = shown.filter((project) => teamProjectStage(project) !== "notStarted");
   const cards = (projects: readonly TeamProject[]) => (
     <ul className="flex flex-col gap-3">
       {projects.map((project) => (
         <ProjectCard
-          key={project.name}
+          key={`${project.private}:${project.name}`}
           project={project}
           board={board}
           environmentId={environmentId}
@@ -46,6 +53,23 @@ export function TeamProjects({
   );
   return (
     <>
+      <div className="flex flex-wrap items-center gap-3">
+        <ToggleGroup
+          aria-label="Who can see these projects"
+          value={[audience]}
+          onValueChange={([next]) => {
+            if (next === "private" || next === "public") setAudience(next);
+          }}
+        >
+          <Toggle value="private">{`Private · ${mine.length}`}</Toggle>
+          <Toggle value="public">{`Public · ${everyones.length}`}</Toggle>
+        </ToggleGroup>
+        <p className="text-sm text-muted-foreground">
+          {audience === "private"
+            ? "Only you can see these."
+            : "Everyone on the team can see these."}
+        </p>
+      </div>
       <section className="flex flex-col gap-3">
         <h2 className="text-sm font-medium">{`Working projects · ${started.length}`}</h2>
         {started.length === 0 ? (
@@ -82,8 +106,9 @@ function ProjectCard({
   const navigate = useNavigate();
   const { setUpProject } = useTeamChat(environmentId);
   const remove = useAtomCommand(teamEnvironment.removeProject, { reportFailure: false });
+  const publish = useAtomCommand(teamEnvironment.publishProject, { reportFailure: false });
   const [showSetup, setShowSetup] = useState(false);
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, setConfirming] = useState<"remove" | "public" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const issues = board.issues.filter(
     (issue) => issue.status !== "done" && sameName(issue.project, project.name),
@@ -142,15 +167,17 @@ function ProjectCard({
             {showSetup ? "Hide setup steps" : "Setup steps"}
           </Button>
         ) : null}
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() =>
-            void navigate({ to: "/team", search: { view: "issues", project: project.name } })
-          }
-        >
-          {issues === 0 ? "Issues" : `${issues} open ${issues === 1 ? "issue" : "issues"}`}
-        </Button>
+        {project.private && issues === 0 ? null : (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() =>
+              void navigate({ to: "/team", search: { view: "issues", project: project.name } })
+            }
+          >
+            {issues === 0 ? "Issues" : `${issues} open ${issues === 1 ? "issue" : "issues"}`}
+          </Button>
+        )}
         {mine ? (
           <>
             <Button size="sm" variant="ghost" onClick={() => onPublish(project)}>
@@ -160,14 +187,41 @@ function ProjectCard({
               size="sm"
               variant="ghost"
               onClick={async () => {
-                if (!confirming) return setConfirming(true);
-                const result = await remove({ environmentId, input: { name: project.name } });
-                setConfirming(false);
+                if (project.private && confirming !== "public") return setConfirming("public");
+                const { name, about, kind, link, version, setup } = project;
+                const input = {
+                  name,
+                  about,
+                  kind,
+                  link,
+                  version,
+                  setup,
+                  private: !project.private,
+                };
+                const result = await publish({ environmentId, input });
+                setConfirming(null);
                 setError(result._tag === "Failure" ? commandError(result) : null);
               }}
-              onBlur={() => setConfirming(false)}
+              onBlur={() => setConfirming(null)}
             >
-              {confirming ? "Really remove it?" : "Remove"}
+              {!project.private
+                ? "Make private"
+                : confirming === "public"
+                  ? "Really show it to everyone?"
+                  : "Make public"}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={async () => {
+                if (confirming !== "remove") return setConfirming("remove");
+                const result = await remove({ environmentId, input: { name: project.name } });
+                setConfirming(null);
+                setError(result._tag === "Failure" ? commandError(result) : null);
+              }}
+              onBlur={() => setConfirming(null)}
+            >
+              {confirming === "remove" ? "Really remove it?" : "Remove"}
             </Button>
           </>
         ) : null}
@@ -196,6 +250,7 @@ export function PublishProjectForm({
   const [link, setLink] = useState(project?.link ?? "");
   const [version, setVersion] = useState(project?.version ?? "");
   const [setup, setSetup] = useState(project?.setup ?? "");
+  const [audience, setAudience] = useState(AUDIENCES[project && !project.private ? 1 : 0]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const taken = project ? undefined : findTeamProject(board.projects, name);
@@ -211,6 +266,7 @@ export function PublishProjectForm({
       link: link.trim(),
       version: version.trim(),
       setup,
+      private: audience === AUDIENCES[0],
     };
     const result = await publish({ environmentId, input });
     setSaving(false);
@@ -275,6 +331,18 @@ export function PublishProjectForm({
               placeholder="What a teammate or their agent has to do. No passwords or keys."
             />
           </Field>
+          <Select value={audience} onValueChange={(next) => next && setAudience(next)}>
+            <SelectTrigger size="sm" className="w-auto" aria-label="Who can see it">
+              <SelectValue>{audience}</SelectValue>
+            </SelectTrigger>
+            <SelectPopup>
+              {AUDIENCES.map((option) => (
+                <SelectItem key={option} value={option}>
+                  {option}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
           <Select value={kind} onValueChange={(next) => setKind(next ?? KINDS[0]!)}>
             <SelectTrigger size="sm" className="w-auto" aria-label="Kind of project">
               <SelectValue>{kind}</SelectValue>

@@ -55,7 +55,9 @@ function updatesByDay(board: TeamBoard) {
   }
   const entries: Entry[] = [
     ...byIssue.values(),
-    ...board.projects.map((project) => ({ atMs: project.publishedAtMs, project })),
+    ...board.projects
+      .filter((project) => !project.private)
+      .map((project) => ({ atMs: project.publishedAtMs, project })),
   ].toSorted((a, b) => b.atMs - a.atMs);
   return Map.groupBy(entries, (entry) => dayKey(entry.atMs));
 }

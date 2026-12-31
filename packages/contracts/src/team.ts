@@ -79,6 +79,8 @@ export const TeamProject = Schema.Struct({
   version: Schema.String,
   setup: Schema.String,
   publishedAtMs: Schema.Number,
+  /** Kept on the viewer's own server, never on the board teammates can read. */
+  private: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
 });
 export type TeamProject = typeof TeamProject.Type;
 
@@ -148,6 +150,8 @@ export const TeamProjectPublishInput = Schema.Struct({
   link: Schema.Trimmed.check(Schema.isMaxLength(300)),
   version: Schema.Trimmed.check(Schema.isMaxLength(60)),
   setup: Schema.String.check(Schema.isMaxLength(2_000)),
+  /** Left out: stays as it is, and a new project is public. */
+  private: Schema.optional(Schema.Boolean),
 });
 export type TeamProjectPublishInput = typeof TeamProjectPublishInput.Type;
 

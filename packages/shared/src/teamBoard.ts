@@ -196,7 +196,12 @@ function foldTeamProject(projects: Map<string, TeamProject>, { by, ts, text = ""
   if (!text.startsWith(PUBLISHED)) return;
   const project = parseProjectText(text);
   if (project.name && mayChange(project.name)) {
-    projects.set(projectKey(project.name), { ...project, owner: by, publishedAtMs: ts * 1000 });
+    projects.set(projectKey(project.name), {
+      ...project,
+      owner: by,
+      publishedAtMs: ts * 1000,
+      private: false,
+    });
   }
 }
 

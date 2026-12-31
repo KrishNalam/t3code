@@ -1,11 +1,13 @@
 import {
   TeamBoardError,
+  TeamProject,
   type TeamBoard as TeamBoardData,
   type TeamIssueActInput,
   type TeamIssueCreateInput,
   type TeamProjectPublishInput,
   type TeamProjectRemoveInput,
 } from "@t3tools/contracts/team";
+import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import {
   canLinkTeamIssue,
   findTeamProject,
@@ -17,6 +19,7 @@ import {
   teamProjectRemovalText,
   teamProjectText,
 } from "@t3tools/shared/teamBoard";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -24,8 +27,10 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as NodeOS from "node:os";
 
+import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 
 /**
@@ -39,7 +44,7 @@ export class TeamBoard extends Context.Service<
     readonly read: Effect.Effect<TeamBoardData | null, TeamBoardError>;
     readonly create: (input: TeamIssueCreateInput) => Effect.Effect<void, TeamBoardError>;
     readonly act: (input: TeamIssueActInput) => Effect.Effect<void, TeamBoardError>;
-    /** Lists a stable version for the team, or replaces the viewer's own earlier one. */
+    /** Adds one of the viewer's projects or replaces it, for the team or only for themselves. */
     readonly publishProject: (
       input: TeamProjectPublishInput,
     ) => Effect.Effect<void, TeamBoardError>;
@@ -63,6 +68,9 @@ const RawEvent = Schema.fromJsonString(
     task: Schema.optional(Schema.Number),
   }),
 );
+const PrivateProjects = Schema.fromJsonString(Schema.Array(TeamProject));
+const decodePrivateProjects = Schema.decodeEffect(PrivateProjects);
+const encodePrivateProjects = Schema.encodeEffect(PrivateProjects);
 const decodeTeamList = Schema.decodeEffect(TeamList);
 const decodeTeamSummary = Schema.decodeEffect(TeamSummary);
 const decodeRawEvent = Schema.decodeOption(RawEvent);
@@ -75,6 +83,9 @@ const make = Effect.gen(function* () {
   const runner = yield* ProcessRunner.ProcessRunner;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const { stateDir } = yield* ServerConfig.ServerConfig;
+  const privatePath = path.join(stateDir, "team-private-projects.json");
+  const projectChanges = yield* Semaphore.make(1);
 
   // An empty label signs as the person. A server started from a T3 thread would sign as that thread.
   const box = Effect.fn("TeamBoard.box")(function* (args: readonly string[]) {
@@ -107,17 +118,48 @@ const make = Effect.gen(function* () {
     "1 minute",
   );
 
-  const read = Effect.gen(function* () {
+  const readShared = Effect.gen(function* () {
     const current = yield* team;
     if (current === null) return null;
     const text = yield* fileSystem.readFileString(current.file).pipe(Effect.mapError(unavailable));
     const events = text.split("\n").flatMap((line) => Option.toArray(decodeRawEvent(line)));
     const { name, viewer, members } = current;
     return { name, viewer, members, ...foldTeamBoard(events) };
+  });
+
+  // Fails on a file it can't read, so a change never replaces it with an empty list.
+  const readPrivate = fileSystem.readFileString(privatePath).pipe(
+    Effect.flatMap(decodePrivateProjects),
+    Effect.catchIf(
+      (error) => error._tag === "PlatformError" && error.reason._tag === "NotFound",
+      () => Effect.succeed([]),
+    ),
+    Effect.mapError(unavailable),
+  );
+
+  const read = Effect.gen(function* () {
+    const shared = yield* readShared;
+    if (shared === null) return null;
+    const kept = yield* readPrivate.pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("private projects not readable", error).pipe(Effect.as([])),
+      ),
+    );
+    // One of the viewer's that is still on the board shows as public, because teammates see it.
+    const hidden = kept.filter(
+      ({ name }) => findTeamProject(shared.projects, name)?.owner !== shared.viewer,
+    );
+    const projects = [...shared.projects, ...hidden].toSorted((a, b) =>
+      a.name.localeCompare(b.name),
+    );
+    return { ...shared, projects };
   }).pipe(Effect.withSpan("TeamBoard.read"));
 
   const requireBoard = Effect.gen(function* () {
     return (yield* read) ?? (yield* new TeamBoardError({ reason: "unavailable" }));
+  });
+  const requireShared = Effect.gen(function* () {
+    return (yield* readShared) ?? (yield* new TeamBoardError({ reason: "unavailable" }));
   });
 
   const create = Effect.fn("TeamBoard.create")(function* (input: TeamIssueCreateInput) {
@@ -147,24 +189,49 @@ const make = Effect.gen(function* () {
     yield* box(["--team", board.name, command, String(issue.id), ...textArgs]);
   });
 
+  const savePrivate = (projects: readonly TeamProject[]) =>
+    encodePrivateProjects(projects).pipe(
+      Effect.flatMap((contents) => writeFileStringAtomically({ filePath: privatePath, contents })),
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+      Effect.mapError(unavailable),
+    );
+
   const publishProject = Effect.fn("TeamBoard.publishProject")(function* (
     input: TeamProjectPublishInput,
   ) {
-    const board = yield* requireBoard;
-    const owner = findTeamProject(board.projects, input.name)?.owner ?? board.viewer;
-    if (owner !== board.viewer) return yield* new TeamBoardError({ reason: "refused" });
-    yield* box(["--team", board.name, "post", "--", teamProjectText(input)]);
-  });
+    const shared = yield* requireShared;
+    const kept = yield* readPrivate;
+    const onBoard = findTeamProject(shared.projects, input.name);
+    if (onBoard && onBoard.owner !== shared.viewer) {
+      return yield* new TeamBoardError({ reason: "refused" });
+    }
+    const others = kept.filter((project) => project !== findTeamProject(kept, input.name));
+    const post = (text: string) => box(["--team", shared.name, "post", "--", text]);
+    if (input.private ?? others.length < kept.length) {
+      const publishedAtMs = yield* Clock.currentTimeMillis;
+      yield* savePrivate([
+        ...others,
+        { ...input, owner: shared.viewer, publishedAtMs, private: true },
+      ]);
+      if (onBoard) yield* post(teamProjectRemovalText(input.name));
+      return;
+    }
+    yield* post(teamProjectText(input));
+    if (others.length < kept.length) yield* savePrivate(others);
+  }, projectChanges.withPermits(1));
 
   const removeProject = Effect.fn("TeamBoard.removeProject")(function* ({
     name,
   }: TeamProjectRemoveInput) {
-    const board = yield* requireBoard;
-    if (findTeamProject(board.projects, name)?.owner !== board.viewer) {
-      return yield* new TeamBoardError({ reason: "refused" });
-    }
-    yield* box(["--team", board.name, "post", "--", teamProjectRemovalText(name)]);
-  });
+    const shared = yield* requireShared;
+    const kept = yield* readPrivate;
+    const mine = findTeamProject(kept, name);
+    const onBoard = findTeamProject(shared.projects, name)?.owner === shared.viewer;
+    if (!mine && !onBoard) return yield* new TeamBoardError({ reason: "refused" });
+    if (onBoard) yield* box(["--team", shared.name, "post", "--", teamProjectRemovalText(name)]);
+    if (mine) yield* savePrivate(kept.filter((project) => project !== mine));
+  }, projectChanges.withPermits(1));
 
   return TeamBoard.of({ read, create, act, publishProject, removeProject });
 });

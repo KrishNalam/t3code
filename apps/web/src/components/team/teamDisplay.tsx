@@ -38,10 +38,12 @@ export function commandError(result: Parameters<typeof squashAtomCommandFailure>
   return failure instanceof Error ? failure.message : "The change wasn't saved.";
 }
 
-/** Every project the board knows: published ones, and names that only issues use. */
+/** Projects teammates can see: public ones, and names that only issues use. */
 export function teamProjectNames(board: TeamBoard): readonly string[] {
   const names = new Map<string, string>();
-  for (const { name } of board.projects) names.set(name.toLowerCase(), name);
+  for (const project of board.projects) {
+    if (!project.private) names.set(project.name.toLowerCase(), project.name);
+  }
   for (const { project } of board.issues) {
     if (project && !names.has(project.toLowerCase())) names.set(project.toLowerCase(), project);
   }
