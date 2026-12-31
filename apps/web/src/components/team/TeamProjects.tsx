@@ -1,7 +1,7 @@
 /* oxlint-disable t3code/no-untranslated-copy -- fork-only: catalog edits would conflict with every upstream sync */
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { TeamBoard, TeamProject } from "@t3tools/contracts/team";
-import { findTeamProject } from "@t3tools/shared/teamBoard";
+import { findTeamProject, teamProjectStage } from "@t3tools/shared/teamBoard";
 import { useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
@@ -12,7 +12,7 @@ import { DialogFooter, DialogHeader, DialogPanel, DialogTitle } from "../ui/dial
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Textarea } from "../ui/textarea";
-import { commandError, ErrorNote, Field, LinkOrPath } from "./teamDisplay";
+import { commandError, ErrorNote, Field, LinkOrPath, PROJECT_STAGE } from "./teamDisplay";
 import { teamEnvironment } from "./useTeamBoard";
 import { useTeamChat } from "./useTeamChat";
 
@@ -29,33 +29,42 @@ export function TeamProjects({
   environmentId: EnvironmentId;
   onPublish: (project: TeamProject | null) => void;
 }) {
+  const planned = board.projects.filter((project) => teamProjectStage(project) === "notStarted");
+  const started = board.projects.filter((project) => teamProjectStage(project) !== "notStarted");
+  const cards = (projects: readonly TeamProject[]) => (
+    <ul className="flex flex-col gap-3">
+      {projects.map((project) => (
+        <ProjectCard
+          key={project.name}
+          project={project}
+          board={board}
+          environmentId={environmentId}
+          onPublish={onPublish}
+        />
+      ))}
+    </ul>
+  );
   return (
-    <div className="flex flex-col gap-4">
-      <p className="text-sm text-muted-foreground">
-        The latest stable version of everything the team shares. Work in progress stays with its
-        owner and in the issues.
-      </p>
-      {board.projects.length === 0 ? (
-        <div className="flex flex-col items-start gap-3 rounded-lg border p-4 text-sm">
-          <p>Nobody has shared a project yet.</p>
-          <Button size="sm" onClick={() => onPublish(null)}>
-            Share a project
-          </Button>
-        </div>
-      ) : (
-        <ul className="flex flex-col gap-3">
-          {board.projects.map((project) => (
-            <ProjectCard
-              key={project.name}
-              project={project}
-              board={board}
-              environmentId={environmentId}
-              onPublish={onPublish}
-            />
-          ))}
-        </ul>
-      )}
-    </div>
+    <>
+      <section className="flex flex-col gap-3">
+        <h2 className="text-sm font-medium">{`Working projects · ${started.length}`}</h2>
+        {started.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No projects here yet.</p>
+        ) : (
+          cards(started)
+        )}
+      </section>
+      <section className="flex flex-col gap-3">
+        <h2 className="text-sm font-medium">{`Not started · ${planned.length}`}</h2>
+        {planned.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            Nothing planned. Add a project without a link and it waits here.
+          </p>
+        ) : (
+          cards(planned)
+        )}
+      </section>
+    </>
   );
 }
 
@@ -80,14 +89,19 @@ function ProjectCard({
     (issue) => issue.status !== "done" && sameName(issue.project, project.name),
   ).length;
   const mine = project.owner === board.viewer;
+  const stage = teamProjectStage(project);
   return (
     <li className="flex flex-col gap-3 rounded-lg border p-4 text-sm">
       <div className="flex flex-col gap-1">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="min-w-0 break-words font-medium" dir="auto">
+          <h3 className="min-w-0 break-words font-medium" dir="auto">
             {project.name}
-          </h2>
-          <Badge variant="success">{project.version}</Badge>
+          </h3>
+          {stage === "notStarted" ? null : (
+            <Badge variant={PROJECT_STAGE[stage].variant}>
+              {project.version || PROJECT_STAGE[stage].label}
+            </Badge>
+          )}
           {project.kind ? <Badge variant="outline">{project.kind}</Badge> : null}
         </div>
         {project.about ? (
@@ -98,8 +112,13 @@ function ProjectCard({
         <p className="text-xs text-muted-foreground">
           {`By ${mine ? "you" : project.owner} · Updated ${new Date(
             project.publishedAtMs,
-          ).toLocaleDateString(undefined, { dateStyle: "medium" })} · `}
-          <LinkOrPath value={project.link} />
+          ).toLocaleDateString(undefined, { dateStyle: "medium" })}`}
+          {project.link ? (
+            <>
+              {" · "}
+              <LinkOrPath value={project.link} />
+            </>
+          ) : null}
         </p>
       </div>
       {showSetup ? (
@@ -108,9 +127,11 @@ function ProjectCard({
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" onClick={() => void setUpProject(project)}>
-          Set up with an agent
-        </Button>
+        {stage === "ready" ? (
+          <Button size="sm" onClick={() => void setUpProject(project)}>
+            Set up with an agent
+          </Button>
+        ) : null}
         {project.setup ? (
           <Button
             size="sm"
@@ -146,7 +167,7 @@ function ProjectCard({
               }}
               onBlur={() => setConfirming(false)}
             >
-              {confirming ? "Really stop sharing?" : "Stop sharing"}
+              {confirming ? "Really remove it?" : "Remove"}
             </Button>
           </>
         ) : null}
@@ -178,7 +199,8 @@ export function PublishProjectForm({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const taken = project ? undefined : findTeamProject(board.projects, name);
-  const ready = [name, link, version].every((value) => value.trim() !== "") && !taken && !saving;
+  const linkMissing = version.trim() !== "" && link.trim() === "";
+  const ready = name.trim() !== "" && !linkMissing && !taken && !saving;
   const submit = async () => {
     setSaving(true);
     setError(null);
@@ -204,7 +226,7 @@ export function PublishProjectForm({
       }}
     >
       <DialogHeader>
-        <DialogTitle>{project ? `Update ${project.name}` : "Share a project"}</DialogTitle>
+        <DialogTitle>{project ? `Update ${project.name}` : "Add a project"}</DialogTitle>
       </DialogHeader>
       <DialogPanel>
         <div className="flex flex-col gap-4">
@@ -218,7 +240,7 @@ export function PublishProjectForm({
               />
             </Field>
           )}
-          <Field id={`${id}-version`} label="Stable version">
+          <Field id={`${id}-version`} label="Stable version (empty while in progress)">
             <Input
               id={`${id}-version`}
               value={version}
@@ -227,13 +249,13 @@ export function PublishProjectForm({
               placeholder="A release, tag or commit you know works"
             />
           </Field>
-          <Field id={`${id}-link`} label="Where to get it">
+          <Field id={`${id}-link`} label="Where it is (empty if not started)">
             <Input
               id={`${id}-link`}
               value={link}
               maxLength={300}
               onChange={(event) => setLink(event.target.value)}
-              placeholder="GitHub link, or a folder the team can open"
+              placeholder="GitHub link or folder"
             />
           </Field>
           <Field id={`${id}-about`} label="What it does">
@@ -267,14 +289,16 @@ export function PublishProjectForm({
           </Select>
           <ErrorNote>
             {taken
-              ? `${taken.name} is already shared by ${taken.owner === board.viewer ? "you. Use Update on it instead" : taken.owner}.`
-              : error}
+              ? `${taken.name} was already added by ${taken.owner === board.viewer ? "you. Use Update on it instead" : taken.owner}.`
+              : linkMissing
+                ? "A stable version needs a place to get it."
+                : error}
           </ErrorNote>
         </div>
       </DialogPanel>
       <DialogFooter>
         <Button type="submit" disabled={!ready}>
-          {project ? "Save" : "Share with the team"}
+          {project ? "Save" : "Add"}
         </Button>
       </DialogFooter>
     </form>

@@ -140,8 +140,8 @@ function parseIssueText(text: string) {
 export function teamProjectText(project: TeamProjectPublishInput): string {
   return [
     `${PUBLISHED}${oneLine(project.name)}`,
-    `Version: ${oneLine(project.version)}`,
-    `Link: ${oneLine(project.link)}`,
+    ...(project.version.trim() ? [`Version: ${oneLine(project.version)}`] : []),
+    ...(project.link.trim() ? [`Link: ${oneLine(project.link)}`] : []),
     ...(project.kind.trim() ? [`Kind: ${oneLine(project.kind)}`] : []),
     ...(project.about.trim() ? [`About: ${oneLine(project.about)}`] : []),
     ...(project.setup.trim() ? [`Setup: ${project.setup.trim()}`] : []),
@@ -157,6 +157,14 @@ export function findTeamProject(
   name: string,
 ): TeamProject | undefined {
   return projects.find((project) => projectKey(project.name) === projectKey(name));
+}
+
+/** Nothing to open means it isn't started; only a stable version can be set up by others. */
+export function teamProjectStage({
+  link,
+  version,
+}: Pick<TeamProject, "link" | "version">): "ready" | "inProgress" | "notStarted" {
+  return link === "" ? "notStarted" : version === "" ? "inProgress" : "ready";
 }
 
 function parseProjectText(text: string) {
@@ -187,7 +195,7 @@ function foldTeamProject(projects: Map<string, TeamProject>, { by, ts, text = ""
   }
   if (!text.startsWith(PUBLISHED)) return;
   const project = parseProjectText(text);
-  if (project.name && project.link && project.version && mayChange(project.name)) {
+  if (project.name && mayChange(project.name)) {
     projects.set(projectKey(project.name), { ...project, owner: by, publishedAtMs: ts * 1000 });
   }
 }

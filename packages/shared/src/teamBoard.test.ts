@@ -8,6 +8,7 @@ import {
   teamIssueActions,
   teamIssueText,
   teamProjectRemovalText,
+  teamProjectStage,
   teamProjectText,
   teamQueue,
 } from "./teamBoard.ts";
@@ -122,4 +123,15 @@ it("lists the owner's newest version of a project, whatever others post about it
     },
   ]);
   expect(board("alex", ["alex"], [...entries, remove("alex")]).projects).toEqual([]);
+});
+
+it("moves a planned project along as its link and version are filled in", () => {
+  const stage = (link: string, version: string) => {
+    const project = { name: "Atlas", about: "Finds files", kind: "", link, version, setup: "" };
+    const post = { type: "msg", by: "alex", text: teamProjectText(project) };
+    return board("alex", ["alex"], [post]).projects.map(teamProjectStage);
+  };
+  expect(stage("", "")).toEqual(["notStarted"]);
+  expect(stage("~/atlas", "")).toEqual(["inProgress"]);
+  expect(stage("~/atlas", "1.0")).toEqual(["ready"]);
 });
