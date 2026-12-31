@@ -65,7 +65,7 @@ export function TeamProjects({
   ].filter(({ projects }) => projects.length > 0);
   const selected = chosen ?? groups[0]?.projects[0];
   const audienceSwitch = (
-    <div className="flex flex-col gap-1.5 px-2 pb-3">
+    <>
       <ToggleGroup
         aria-label="Who can see these projects"
         value={[audience]}
@@ -81,40 +81,38 @@ export function TeamProjects({
       <p className="text-xs text-muted-foreground">
         {audience === "private" ? "Only you can see these." : "Everyone on the team can see these."}
       </p>
-    </div>
+    </>
   );
   return (
     <SplitView
+      toolbar={audienceSwitch}
       list={
-        <>
-          {audienceSwitch}
-          {groups.length === 0 ? (
-            <p className="px-2 py-3 text-sm text-muted-foreground">
-              No projects here yet. One without a link waits under Not started.
-            </p>
-          ) : (
-            groups.map(({ title, projects }) => (
-              <ListGroup key={title} title={title} count={projects.length}>
-                {projects.map((project) => (
-                  <ListRow
-                    key={project.name}
-                    title={project.name}
-                    trailing={
-                      <span className="shrink-0 text-xs text-muted-foreground">
-                        {[openIssues(board, project).length || null, project.kind || null]
-                          .map((part) => (typeof part === "number" ? `${part} open` : part))
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </span>
-                    }
-                    selected={project === selected}
-                    onClick={() => show(project.name)}
-                  />
-                ))}
-              </ListGroup>
-            ))
-          )}
-        </>
+        groups.length === 0 ? (
+          <p className="px-2 py-3 text-sm text-muted-foreground">
+            No projects here yet. One without a link waits under Not started.
+          </p>
+        ) : (
+          groups.map(({ title, projects }) => (
+            <ListGroup key={title} title={title} count={projects.length}>
+              {projects.map((project) => (
+                <ListRow
+                  key={project.name}
+                  title={project.name}
+                  trailing={
+                    <span className="shrink-0 text-xs text-muted-foreground">
+                      {[openIssues(board, project).length || null, project.kind || null]
+                        .map((part) => (typeof part === "number" ? `${part} open` : part))
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  }
+                  selected={project === selected}
+                  onClick={() => show(project.name)}
+                />
+              ))}
+            </ListGroup>
+          ))
+        )
       }
       detail={
         selected ? (
