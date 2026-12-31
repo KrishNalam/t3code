@@ -1769,6 +1769,8 @@ export default function ChatView(props: ChatViewProps) {
   const usageLimitsOffered = providerOffersUsageLimits && !queuedRunEdit.isEditing;
   const {
     beginLocalDispatch,
+    confirmLocalDispatch,
+    awaitingMessageEcho,
     resetLocalDispatch,
     localDispatchStartedAt,
     isPreparingWorktree: isLocallyPreparingWorktree,
@@ -1778,10 +1780,12 @@ export default function ChatView(props: ChatViewProps) {
   } = useLocalDispatchState({
     environmentId,
     threadKey: routeThreadKey,
+    threadRef: routeThreadRef,
     activeThread,
     activeLatestRun,
     latestUserMessageId:
       serverProjection?.messages.findLast((message) => message.role === "user")?.id ?? null,
+    acknowledgedMessageIds: serverAcknowledgedUserMessageIds,
     phase,
     activePendingApproval: activePendingApproval?.requestId ?? null,
     activePendingUserInput: activePendingUserInput?.requestId ?? null,
@@ -1888,6 +1892,9 @@ export default function ChatView(props: ChatViewProps) {
   const activeRunPreparing = activeActivityRun?.status === "preparing";
   const sendQueuesBehindSetup =
     isServerThread && (activeRunPreparing || activeActivityRun?.status === "starting");
+  // A receipt permits a follow-up even when the displayed run is stale. Queue it
+  // behind the accepted turn, keeping the actual setup and compaction guards intact.
+  const canQueueFollowUp = sendQueuesBehindSetup || (isServerThread && awaitingMessageEcho);
   const [setupQueueSendThreadKey, setSetupQueueSendThreadKey] = useState<string | null>(null);
   const downloadFileAttachment = async (attachment: ChatFileAttachment) => {
     const connection = readPreparedConnection(environmentId);
@@ -3741,7 +3748,7 @@ export default function ChatView(props: ChatViewProps) {
     threadDetailLoading,
     activeEnvironmentUnavailable,
     isSendBusy,
-    sendQueuesBehindSetup,
+    canQueueFollowUp,
     isDraftHeroState,
     panelAnimationsActive,
     panelAnimationDurationMs,
@@ -3763,6 +3770,7 @@ export default function ChatView(props: ChatViewProps) {
     onAdvanceActivePendingUserInput,
     onRespondToApproval: onRespondToApprovalStable,
     beginLocalDispatch,
+    confirmLocalDispatch,
     resetLocalDispatch,
     beginWorktreeSetup,
     captureDraftHeroComposerRect,
@@ -4615,10 +4623,10 @@ export default function ChatView(props: ChatViewProps) {
                                   isLocalDraftThread && activeProject === null
                                 }
                                 phase={phase}
-                                canSteer={canSteer}
+                                canSteer={canSteer && !awaitingMessageEcho}
                                 canInterrupt={canInterruptRunningThread}
                                 isSendBusy={
-                                  (isSendBusy && !sendQueuesBehindSetup) ||
+                                  (isSendBusy && !canQueueFollowUp) ||
                                   (setupQueueSendThreadKey !== null &&
                                     setupQueueSendThreadKey === activeThreadKey) ||
                                   queuedRunEdit.isSaving ||
