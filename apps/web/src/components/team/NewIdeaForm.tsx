@@ -17,7 +17,7 @@ const ANYONE = "";
 const NONE = "";
 /** Not a possible name: names are trimmed. */
 const OTHER_PROJECT = " other";
-const TITLE_LENGTH = 120;
+const TITLE_LENGTH = 500;
 
 /** Reports an empty name while no project is chosen. */
 export function ProjectPicker({
@@ -87,7 +87,7 @@ export function NewIdeaForm({
   const id = useId();
   const create = useAtomCommand(teamEnvironment.create, { reportFailure: false });
   const currentProject = useSearch({ from: "/_chat/team" }).project ?? "";
-  const [title, setTitle] = useState(initialTitle.slice(0, TITLE_LENGTH));
+  const [title, setTitle] = useState(initialTitle);
   const [acceptance, setAcceptance] = useState("");
   const [project, setProject] = useState(
     () =>

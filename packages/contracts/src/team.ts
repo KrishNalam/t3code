@@ -109,7 +109,8 @@ const LocalDay = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/));
 /** A to-do or goal only the viewer sees. It is kept on their own server, never on the board. */
 export const PersonalItem = Schema.Struct({
   section: PersonalSection,
-  text: Schema.String.check(Schema.isMaxLength(500)),
+  /** No limit: agents edit the file by hand, and one long line must not hide the whole list. */
+  text: Schema.String,
   due: Schema.NullOr(LocalDay),
   done: Schema.Boolean,
   doneOn: Schema.NullOr(LocalDay),
@@ -154,7 +155,8 @@ export const TeamBoardResult = Schema.Struct({
 export type TeamBoardResult = typeof TeamBoardResult.Type;
 
 export const TeamIssueCreateInput = Schema.Struct({
-  title: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(120)),
+  /** As long as a to-do in Later, which can be shared as an idea. */
+  title: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(500)),
   acceptance: Schema.String.check(Schema.isMaxLength(2_000)),
   project: Schema.String.check(Schema.isMaxLength(60)),
   workIn: Schema.optional(Schema.String.check(Schema.isMaxLength(300))),
