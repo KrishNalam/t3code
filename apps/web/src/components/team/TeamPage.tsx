@@ -1,16 +1,9 @@
 /* oxlint-disable t3code/no-untranslated-copy -- fork-only: catalog edits would conflict with every upstream sync */
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { TeamBoard, TeamIssue, TeamIssueAction, TeamProject } from "@t3tools/contracts/team";
-import {
-  canLinkTeamIssue,
-  findTeamProject,
-  teamActionNeedsNote,
-  teamIssueActions,
-  teamQueue,
-  teamUser,
-} from "@t3tools/shared/teamBoard";
+import type { TeamBoard, TeamIssue, TeamProject } from "@t3tools/contracts/team";
+import { findTeamProject } from "@t3tools/shared/teamBoard";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { ChevronRightIcon, PlusIcon } from "lucide-react";
+import { ChevronRightIcon, LayoutGridIcon, PlusIcon } from "lucide-react";
 import { useId, useState } from "react";
 
 import { isElectron } from "~/env";
@@ -28,13 +21,12 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
-import { Label } from "../ui/label";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SidebarInset } from "../ui/sidebar";
 import { Textarea } from "../ui/textarea";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
-import { TeamAlertSettings } from "./TeamAlertSettings";
+import { ForYou } from "./ForYou";
 import {
   commandError,
   displayName,
@@ -43,28 +35,14 @@ import {
   LinkOrPath,
   NEW_IDEAS,
   projectLabel,
-  ProjectTag,
   STATUS,
   teamProjectNames,
 } from "./teamDisplay";
 import { PublishProjectForm, TeamProjects } from "./TeamProjects";
-import { TeamScheduledRuns } from "./TeamScheduledRuns";
+import { TeamIssueDetail } from "./TeamIssueDetail";
 import { DEFAULT_TEAM_VIEW, type TeamView } from "./teamSearch";
-import { IssueHistory, TeamUpdates } from "./TeamUpdates";
+import { TeamUpdates } from "./TeamUpdates";
 import { teamEnvironment, useTeamBoard } from "./useTeamBoard";
-import { useTeamChat } from "./useTeamChat";
-
-const ACTION_LABELS: Record<TeamIssueAction, string> = {
-  claim: "Claim",
-  submit: "Send for check",
-  block: "Mark blocked",
-  unblock: "Resume work",
-  release: "Release",
-  pass: "Pass",
-  fail: "Send back",
-  reopen: "Reopen",
-  link: "Save",
-};
 
 const VIEW_TITLES: Record<TeamView, string> = {
   you: "For you",
@@ -90,11 +68,12 @@ const matchesFilter = (issue: TeamIssue, filter: IssueFilter) =>
 export function TeamPage() {
   const view = useSearch({ from: "/_chat/team" }).view ?? DEFAULT_TEAM_VIEW;
   const [creating, setCreating] = useState(false);
+  const [customizing, setCustomizing] = useState(false);
   const [publishing, setPublishing] = useState<{ project: TeamProject | null } | null>(null);
   const { environmentId, query } = useTeamBoard();
   const board = query.data?.board ?? null;
   const boardView =
-    board && environmentId ? (
+    board && environmentId && view !== "you" ? (
       <BoardView
         board={board}
         environmentId={environmentId}
@@ -110,7 +89,19 @@ export function TeamPage() {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
         <WorkspacePageHeader electron={isElectron} className="border-b">
           <h1 className="min-w-0 flex-1 truncate text-sm font-medium">{VIEW_TITLES[view]}</h1>
-          {!board || view === "updates" ? null : view === "projects" ? (
+          {view === "you" ? (
+            <Button
+              size="sm"
+              variant={customizing ? "default" : "outline"}
+              aria-pressed={customizing}
+              onClick={() => setCustomizing(!customizing)}
+            >
+              <LayoutGridIcon aria-hidden />
+              {customizing ? "Done" : "Customize"}
+            </Button>
+          ) : null}
+          {!board || view === "updates" || (view === "you" && customizing) ? null : view ===
+            "projects" ? (
             <Button size="sm" onClick={() => setPublishing({ project: null })}>
               <PlusIcon aria-hidden />
               Add a project
@@ -123,7 +114,12 @@ export function TeamPage() {
           )}
         </WorkspacePageHeader>
         <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-4 py-6">
+          <div
+            className={cn(
+              "mx-auto flex w-full flex-col gap-8 px-4 py-6",
+              view === "you" ? "max-w-7xl" : "max-w-3xl",
+            )}
+          >
             {query.error ? (
               <div className="flex flex-wrap items-center gap-3 text-sm" role="alert">
                 <p className="min-w-48 flex-1">
@@ -135,33 +131,22 @@ export function TeamPage() {
                 </Button>
               </div>
             ) : null}
-            {board && environmentId ? (
-              <>
-                {view === "you" ? (
-                  <TeamScheduledRuns board={board} briefing={query.data?.briefing}>
-                    {boardView}
-                  </TeamScheduledRuns>
-                ) : (
-                  boardView
-                )}
-                {view === "you" && query.data ? (
-                  <TeamAlertSettings environmentId={environmentId} result={query.data} />
-                ) : null}
-              </>
-            ) : (
-              <>
-                {view === "you" ? (
-                  <TeamScheduledRuns board={null} briefing={query.data?.briefing} />
-                ) : null}
-                {query.error ? null : (
-                  <p className="text-sm text-muted-foreground">
-                    {environmentId === null || query.isSuccess
-                      ? "No team board on your connected machines. Connect the one your Treehouse team uses in Settings, under Environments."
-                      : "Loading the board…"}
-                  </p>
-                )}
-              </>
+            {boardView}
+            {board || query.error ? null : (
+              <p className="text-sm text-muted-foreground">
+                {environmentId === null || query.isSuccess
+                  ? "No team board on your connected machines. Connect the one your Treehouse team uses in Settings, under Environments."
+                  : "Loading the board…"}
+              </p>
             )}
+            {view === "you" ? (
+              <ForYou
+                board={board}
+                environmentId={environmentId}
+                result={query.data}
+                customizing={customizing}
+              />
+            ) : null}
           </div>
         </div>
       </div>
@@ -208,7 +193,7 @@ function BoardView({
 }: {
   board: TeamBoard;
   environmentId: EnvironmentId;
-  view: TeamView;
+  view: Exclude<TeamView, "you">;
   onPublish: (project: TeamProject | null) => void;
 }) {
   const navigate = useNavigate();
@@ -231,44 +216,6 @@ function BoardView({
     onSelect: (issue: number | null) => show({ issue }),
   };
   switch (view) {
-    case "you": {
-      const agentsWork = board.issues.filter(
-        (issue) =>
-          issue.status === "inProgress" &&
-          issue.assignee !== null &&
-          issue.assignee !== board.viewer &&
-          teamUser(issue.assignee) === board.viewer,
-      );
-      const free = board.issues.filter((issue) => issue.status === "open").length;
-      return (
-        <>
-          <IssueSection
-            title="Waiting on you"
-            empty="Nothing is waiting on you."
-            issues={teamQueue(board)}
-            {...listProps}
-          />
-          {agentsWork.length > 0 ? (
-            <IssueSection
-              title="Your agents are working on"
-              empty=""
-              issues={agentsWork}
-              {...listProps}
-            />
-          ) : null}
-          {free > 0 ? (
-            <Button
-              size="sm"
-              variant="outline"
-              className="self-start"
-              onClick={() => void navigate({ to: "/team", search: { view: "issues" } })}
-            >
-              {`${free} ${free === 1 ? "issue is" : "issues are"} free to claim`}
-            </Button>
-          ) : null}
-        </>
-      );
-    }
     case "issues": {
       const groups = issuesByProject(
         board,
@@ -335,7 +282,7 @@ function BoardView({
                       <span>{name ? "No stable version shared yet" : "Not part of a project"}</span>
                     )}
                   </div>
-                  <IssueList empty="" issues={issues} grouped {...listProps} />
+                  <IssueList issues={issues} {...listProps} />
                 </section>
               );
             })
@@ -354,32 +301,11 @@ interface IssueListProps {
   readonly board: TeamBoard;
   readonly environmentId: EnvironmentId;
   readonly issues: readonly TeamIssue[];
-  readonly empty: string;
-  /** The project is already the heading above the list. */
-  readonly grouped?: boolean;
   readonly selectedId: number | null;
   readonly onSelect: (id: number | null) => void;
 }
 
-function IssueSection({ title, ...props }: IssueListProps & { title: string }) {
-  return (
-    <section className="flex flex-col gap-2">
-      <h2 className="text-sm font-medium">{title}</h2>
-      <IssueList {...props} />
-    </section>
-  );
-}
-
-function IssueList({
-  board,
-  environmentId,
-  issues,
-  empty,
-  grouped = false,
-  selectedId,
-  onSelect,
-}: IssueListProps) {
-  if (issues.length === 0) return <p className="text-sm text-muted-foreground">{empty}</p>;
+function IssueList({ board, environmentId, issues, selectedId, onSelect }: IssueListProps) {
   return (
     <ul className="divide-y overflow-hidden rounded-lg border">
       {issues.map((issue) => {
@@ -403,175 +329,19 @@ function IssueList({
                 </span>
                 <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                   {`#${issue.id} · ${issue.assignee === null ? "Free to claim" : displayName(issue.assignee)}`}
-                  {grouped ? null : <ProjectTag name={projectLabel(board, issue.project)} />}
                 </span>
               </span>
               <Badge variant={status.variant}>{status.label}</Badge>
             </button>
             {open ? (
-              <IssueDetail issue={issue} board={board} environmentId={environmentId} />
+              <div className="border-t bg-muted/24 px-4 py-4 sm:pl-10">
+                <TeamIssueDetail issue={issue} board={board} environmentId={environmentId} />
+              </div>
             ) : null}
           </li>
         );
       })}
     </ul>
-  );
-}
-
-function IssueDetail({
-  issue,
-  board,
-  environmentId,
-}: {
-  issue: TeamIssue;
-  board: TeamBoard;
-  environmentId: EnvironmentId;
-}) {
-  const noteId = useId();
-  const act = useAtomCommand(teamEnvironment.act, { reportFailure: false });
-  const [note, setNote] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const actions = teamIssueActions(issue, board);
-  const project = findTeamProject(board.projects, issue.project);
-  const { startIssue } = useTeamChat(environmentId);
-  const run = async (action: TeamIssueAction) => {
-    setSaving(true);
-    setError(null);
-    const result = await act({ environmentId, input: { issueId: issue.id, action, note } });
-    setSaving(false);
-    if (result._tag === "Failure") setError(commandError(result));
-    // Keeps what was typed while this saved.
-    else setNote((current) => (current === note ? "" : current));
-  };
-  return (
-    <div className="flex flex-col gap-4 border-t bg-muted/24 px-4 py-4 text-sm sm:pl-10">
-      {issue.acceptance ? (
-        <div>
-          <h3 className="text-xs font-medium text-muted-foreground">Done when</h3>
-          <p className="whitespace-pre-wrap break-words" dir="auto">
-            {issue.acceptance}
-          </p>
-        </div>
-      ) : null}
-      <WorkPlace issue={issue} board={board} environmentId={environmentId} />
-      <IssueHistory events={board.events.filter((event) => event.issueId === issue.id)} />
-      {actions.length === 0 ? (
-        <p className="text-xs text-muted-foreground">
-          {issue.status === "review"
-            ? "Someone else on the team has to check this."
-            : issue.status === "done"
-              ? `Only ${displayName(issue.assignee ?? "")} can reopen this.`
-              : `${displayName(issue.assignee ?? "")} is on this.`}
-        </p>
-      ) : (
-        <div className="flex flex-col gap-2">
-          {actions.some(teamActionNeedsNote) ? (
-            <>
-              <Label htmlFor={noteId}>Note for the team</Label>
-              <Textarea
-                id={noteId}
-                value={note}
-                maxLength={2000}
-                onChange={(event) => setNote(event.target.value)}
-                placeholder="What you did, what you saw, or what's in the way"
-              />
-            </>
-          ) : null}
-          <div className="flex flex-wrap gap-2">
-            {actions.map((action, index) => (
-              <Button
-                key={action}
-                size="sm"
-                variant={index === 0 ? "default" : "outline"}
-                disabled={saving || (teamActionNeedsNote(action) && note.trim() === "")}
-                onClick={() => void run(action)}
-              >
-                {ACTION_LABELS[action]}
-              </Button>
-            ))}
-            {issue.status === "open" || issue.status === "assigned" ? (
-              <Button size="sm" variant="outline" onClick={() => void startIssue(issue, project)}>
-                Give to an agent
-              </Button>
-            ) : null}
-          </div>
-        </div>
-      )}
-      <ErrorNote>{error}</ErrorNote>
-    </div>
-  );
-}
-
-function WorkPlace({
-  issue,
-  board,
-  environmentId,
-}: {
-  issue: TeamIssue;
-  board: TeamBoard;
-  environmentId: EnvironmentId;
-}) {
-  const id = useId();
-  const act = useAtomCommand(teamEnvironment.act, { reportFailure: false });
-  const [draft, setDraft] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const place = issue.workIn || findTeamProject(board.projects, issue.project)?.link || "";
-  const save = async (note: string) => {
-    const result = await act({
-      environmentId,
-      input: { issueId: issue.id, action: "link", note },
-    });
-    if (result._tag === "Failure") return setError(commandError(result));
-    setError(null);
-    setDraft(null);
-  };
-  return (
-    <div className="flex flex-col gap-1">
-      <h3 className="text-xs font-medium text-muted-foreground">Where to work</h3>
-      {draft === null ? (
-        <div className="flex flex-wrap items-center gap-2">
-          {place ? (
-            <LinkOrPath value={place} />
-          ) : (
-            <span className="text-muted-foreground">
-              {issue.project ? "Not set yet" : "Nowhere yet: this is a new idea"}
-            </span>
-          )}
-          {canLinkTeamIssue(issue, board) ? (
-            <Button size="xs" variant="ghost" onClick={() => setDraft(issue.workIn)}>
-              {place ? "Change" : "Add"}
-            </Button>
-          ) : null}
-        </div>
-      ) : (
-        <form
-          className="flex flex-wrap items-center gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (draft.trim() !== "") void save(draft);
-          }}
-        >
-          <div className="min-w-48 flex-1">
-            <Input
-              id={id}
-              aria-label="Where to work"
-              value={draft}
-              maxLength={300}
-              onChange={(event) => setDraft(event.target.value)}
-              placeholder="Branch, folder or link"
-            />
-          </div>
-          <Button size="sm" type="submit" disabled={draft.trim() === ""}>
-            {ACTION_LABELS.link}
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => setDraft(null)}>
-            Cancel
-          </Button>
-        </form>
-      )}
-      <ErrorNote>{error}</ErrorNote>
-    </div>
   );
 }
 

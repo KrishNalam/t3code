@@ -57,7 +57,7 @@ export function TeamAlertSettings({
 
   return (
     <section className="flex flex-col gap-3 text-sm">
-      <h2 className="font-medium">When something is waiting on you</h2>
+      <p className="text-muted-foreground">When something is waiting on you:</p>
       <div className="flex items-center gap-3">
         <Label htmlFor={popupsId} className="min-w-0 flex-1">
           Show a notification on this device
