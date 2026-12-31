@@ -24,6 +24,8 @@ export const TeamIssueAction = Schema.Literals([
   "reopen",
   /** Says where the work happens. */
   "link",
+  /** Gives a rough idea the project and requirements that make it an issue. */
+  "plan",
 ]);
 export type TeamIssueAction = typeof TeamIssueAction.Type;
 
@@ -97,7 +99,33 @@ export type TeamBoard = typeof TeamBoard.Type;
 export const TeamAlertThread = Schema.Struct({ environmentId: EnvironmentId, threadId: ThreadId });
 export type TeamAlertThread = typeof TeamAlertThread.Type;
 
+export const PersonalSection = Schema.Literals(["goals", "today", "later"]);
+export type PersonalSection = typeof PersonalSection.Type;
+
+const LocalDay = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/));
+
+/** A to-do or goal only the viewer sees. It is kept on their own server, never on the board. */
+export const PersonalItem = Schema.Struct({
+  section: PersonalSection,
+  text: Schema.String.check(Schema.isMaxLength(500)),
+  due: Schema.NullOr(LocalDay),
+  done: Schema.Boolean,
+  doneOn: Schema.NullOr(LocalDay),
+});
+export type PersonalItem = typeof PersonalItem.Type;
+export const PersonalList = Schema.Array(PersonalItem);
+export type PersonalList = typeof PersonalList.Type;
+
+/** Adds (`before` null), removes (`after` null) or replaces one item. */
+export const PersonalChangeInput = Schema.Struct({
+  before: Schema.NullOr(PersonalItem),
+  after: Schema.NullOr(PersonalItem),
+});
+export type PersonalChangeInput = typeof PersonalChangeInput.Type;
+
 export const TeamBoardResult = Schema.Struct({
+  /** Older servers omit it. */
+  personal: Schema.optionalKey(PersonalList),
   briefing: Schema.optionalKey(
     Schema.Struct({
       applications: Schema.Array(
@@ -159,13 +187,23 @@ export type TeamAlertThreadInput = typeof TeamAlertThreadInput.Type;
 
 /** The board tool refused or could not run. */
 export class TeamBoardError extends Schema.TaggedError<TeamBoardError>()("TeamBoardError", {
-  reason: Schema.Literals(["unavailable", "refused", "threadUnreachable"]),
+  reason: Schema.Literals([
+    "unavailable",
+    "refused",
+    "threadUnreachable",
+    "listChanged",
+    "listUnavailable",
+  ]),
   cause: Schema.optional(Schema.Defect()),
 }) {
   override get message(): string {
     switch (this.reason) {
       case "refused":
         return "The team board refused this change. Someone may have changed the issue first.";
+      case "listChanged":
+        return "This item changed somewhere else first. Try again.";
+      case "listUnavailable":
+        return "Your list could not be read or saved.";
       case "threadUnreachable":
         return "That conversation could not be reached.";
       case "unavailable":

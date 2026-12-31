@@ -2,15 +2,13 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
-import type { TeamBoard, TeamBoardResult, TeamIssue } from "@t3tools/contracts/team";
+import type { PersonalItem, TeamBoard, TeamBoardResult, TeamIssue } from "@t3tools/contracts/team";
+import { itemsForLater } from "@t3tools/shared/personalList";
 import { findTeamProject, teamQueue, teamUser } from "@t3tools/shared/teamBoard";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { XIcon } from "lucide-react";
 import { type ReactNode, useSyncExternalStore } from "react";
 
-import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { cn } from "../../lib/utils";
 import { useProjects, useQuietThreadShells } from "../../state/entities";
 import { environmentAtomList, environmentIdsKey } from "../../state/environmentAtomList";
@@ -21,11 +19,10 @@ import { serverEnvironment } from "../../state/server";
 import ChatMarkdown from "../ChatMarkdown";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import { Checkbox } from "../ui/checkbox";
 import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
-import { Input } from "../ui/input";
 import { type CardContent, ForYouGrid } from "./ForYouGrid";
 import type { ForYouCardId } from "./forYouLayout";
+import { GoalsCard, LaterCard, shortDay, type Suggestion, TodayCard } from "./PersonalCards";
 import { TeamAlertSettings } from "./TeamAlertSettings";
 import {
   displayName,
@@ -51,11 +48,14 @@ export function ForYou({
   environmentId,
   result,
   customizing,
+  onShare,
 }: {
   board: TeamBoard | null;
   environmentId: EnvironmentId | null;
   result: TeamBoardResult | null;
   customizing: boolean;
+  /** Puts a private to-do on the board, once the person has filled in the rest. */
+  onShare: (item: PersonalItem) => void;
 }) {
   const navigate = useNavigate();
   const projects = useProjects();
@@ -82,6 +82,22 @@ export function ForYou({
       issue.assignee !== board?.viewer &&
       teamUser(issue.assignee) === board?.viewer,
   );
+  const personal =
+    environmentId && result?.personal ? { list: result.personal, environmentId, day } : null;
+  const noList = (
+    <Hint>
+      {result ? "Your list can't be read. The machine it's on may need an update." : "Loading…"}
+    </Hint>
+  );
+  const suggestions: readonly Suggestion[] = [
+    // One is enough: the rest have their own card, and would leave no room for anything else.
+    ...queue.slice(0, 1).map((issue) => ({
+      title: issue.title,
+      detail: `Waiting on you: #${issue.id}, ${STATUS[issue.status].label.toLowerCase()}`,
+      open: () => showIssue(issue.id),
+    })),
+    ...toApply.map(({ company, role }) => ({ title: `Apply to ${company}`, detail: role })),
+  ];
   const free = (board?.issues ?? []).filter((issue) => issue.status === "open");
   const names = [
     ...new Set([
@@ -116,43 +132,30 @@ export function ForYou({
 
   const content: Record<ForYouCardId, CardContent> = {
     today: {
-      title: new Date(day).toLocaleDateString(undefined, {
+      title: new Date(`${day}T00:00`).toLocaleDateString(undefined, {
         weekday: "long",
         month: "long",
         day: "numeric",
       }),
       accent: true,
-      body: (
-        <div className="flex min-h-full flex-col items-start gap-3">
-          <h3 className="text-2xl font-semibold tracking-tight text-balance">
-            {!board
-              ? "Your day"
-              : queue.length === 0
-                ? "You're caught up on issues"
-                : queue.length === 1
-                  ? "1 issue needs your attention"
-                  : `${queue.length} issues need your attention`}
-          </h3>
-          {queue[0] ? (
-            <>
-              <p className="text-sm break-words text-muted-foreground" dir="auto">
-                {`First up: ${queue[0].title}`}
-              </p>
-              <Button size="sm" onClick={() => showIssue(queue[0]!.id)}>
-                {`Open #${queue[0].id}`}
-              </Button>
-            </>
-          ) : null}
+      body: personal ? (
+        <TodayCard {...personal} suggestions={suggestions}>
           {briefing?.today ? <ChatMarkdown cwd={undefined} text={briefing.today} /> : null}
           <dl className="mt-auto flex flex-wrap gap-x-6 gap-y-2 pt-2">
             {board ? <Stat label="Agents working" value={agentsWork.length} /> : null}
             <Stat label="Jobs to apply to" value={toApply.length} />
             <Stat label="Applied" value={applications.length} />
           </dl>
-        </div>
+        </TodayCard>
+      ) : (
+        noList
       ),
     },
-    todos: { body: <Todos key={day} day={day} /> },
+    todos: {
+      count: personal ? itemsForLater(personal.list, day).length : 0,
+      body: personal ? <LaterCard {...personal} onShare={board ? onShare : null} /> : noList,
+    },
+    goals: { body: personal ? <GoalsCard {...personal} /> : noList },
     waiting: issueCard(queue, "Nothing is waiting on you."),
     agents: issueCard(agentsWork, "None of your agents are on an issue right now."),
     free: issueCard(free, "No issues are free to claim."),
@@ -516,84 +519,11 @@ function IssueRows({
   );
 }
 
-const shortDay = (date: string) =>
-  new Date(date + "T00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" });
-
 function localDay() {
-  return new Date().toDateString();
+  // Canada writes dates as YYYY-MM-DD.
+  return new Date().toLocaleDateString("en-CA");
 }
 function subscribeDay(refresh: () => void) {
   const timer = setInterval(refresh, 60000);
   return () => clearInterval(timer);
-}
-
-const TodoList = Schema.Array(Schema.Struct({ text: Schema.String, done: Schema.Boolean }));
-
-function Todos({ day }: { day: string }) {
-  const [todos, setTodos] = useLocalStorage("briefing:todos:" + day, [], TodoList);
-  return (
-    <div className="flex flex-col gap-3 text-sm">
-      <form
-        className="flex gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const form = event.currentTarget;
-          const text = String(new FormData(form).get("todo") ?? "").trim();
-          if (!text || todos.some((item) => item.text === text)) return;
-          setTodos((list) => [...list, { text, done: false }]);
-          form.reset();
-        }}
-      >
-        <Input
-          name="todo"
-          size="sm"
-          aria-label="New to-do"
-          placeholder="Add something for today"
-          maxLength={500}
-        />
-        <Button type="submit" size="sm" variant="outline">
-          Add
-        </Button>
-      </form>
-      {todos.length === 0 ? (
-        <p className="text-xs text-muted-foreground">
-          Starts fresh each day. Saved on this device only.
-        </p>
-      ) : (
-        <ul className="flex flex-col gap-1">
-          {todos.map((todo, i) => (
-            <li key={todo.text} className="flex items-center gap-2">
-              <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
-                <Checkbox
-                  checked={todo.done}
-                  onCheckedChange={(done) =>
-                    setTodos((list) =>
-                      list.map((item, index) => (index === i ? { ...item, done } : item)),
-                    )
-                  }
-                />
-                <span
-                  dir="auto"
-                  className={cn(
-                    "min-w-0 break-words",
-                    todo.done && "text-muted-foreground line-through",
-                  )}
-                >
-                  {todo.text}
-                </span>
-              </label>
-              <Button
-                variant="ghost-muted"
-                size="icon-xs"
-                aria-label={`Remove ${todo.text}`}
-                onClick={() => setTodos((list) => list.filter((_, index) => index !== i))}
-              >
-                <XIcon />
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
 }

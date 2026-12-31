@@ -345,6 +345,7 @@ import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
 import * as IssueService from "./issue/IssueService.ts";
+import * as PersonalList from "./team/PersonalList.ts";
 import * as TeamAlerts from "./team/TeamAlerts.ts";
 import * as TeamBoard from "./team/TeamBoard.ts";
 import * as ThreadIssueService from "./orchestration-v2/ThreadIssueService.ts";
@@ -3504,6 +3505,7 @@ const layerWsRpc = (
         const issues = yield* IssueService.IssueService;
         const teamBoard = yield* TeamBoard.TeamBoard;
         const teamAlerts = yield* TeamAlerts.TeamAlerts;
+        const personalList = yield* PersonalList.PersonalList;
         const threadIssues = yield* ThreadIssueService.ThreadIssueService;
         const issueTrackers = yield* IssueTrackerConnections.IssueTrackerConnections;
         const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
@@ -3743,6 +3745,7 @@ const layerWsRpc = (
           [WS_METHODS.teamProjectPublish]: (input) => teamBoard.publishProject(input),
           [WS_METHODS.teamProjectRemove]: (input) => teamBoard.removeProject(input),
           [WS_METHODS.teamSetAlertThread]: ({ thread }) => teamAlerts.setThread(thread),
+          [WS_METHODS.teamPersonalChange]: (input) => personalList.change(input),
           [WS_METHODS.issuesList]: (input) => issues.list(input),
           [WS_METHODS.issuesSummaries]: (input) => issues.summaries(input),
           [WS_METHODS.issuesDetail]: (input) => issues.detail(input),
@@ -5332,6 +5335,7 @@ export const layer = Layer.unwrap(
     const issues = yield* IssueService.IssueService;
     const teamBoard = yield* TeamBoard.TeamBoard;
     const teamAlerts = yield* TeamAlerts.TeamAlerts;
+    const personalList = yield* PersonalList.PersonalList;
     const threadIssues = yield* ThreadIssueService.ThreadIssueService;
     const issueTrackers = yield* IssueTrackerConnections.IssueTrackerConnections;
     const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
@@ -5361,9 +5365,10 @@ export const layer = Layer.unwrap(
               // Handler-context reporters see only request defects, not server-wide defects.
               Layer.provide(DefectReporter.layer),
               Layer.provide(
-                Layer.merge(
+                Layer.mergeAll(
                   Layer.succeed(TeamBoard.TeamBoard, teamBoard),
                   Layer.succeed(TeamAlerts.TeamAlerts, teamAlerts),
+                  Layer.succeed(PersonalList.PersonalList, personalList),
                 ),
               ),
               Layer.provide(AcpRegistrySessions.layer),
@@ -5418,6 +5423,8 @@ export const layer = Layer.unwrap(
   }),
 ).pipe(
   Layer.provide(NpmRelease.layer),
-  // One instance per server: it also sends the alerts.
-  Layer.provide(TeamAlerts.layer.pipe(Layer.provideMerge(TeamBoard.layer))),
+  // One instance per server: alerts are sent once, and changes to the personal list take turns.
+  Layer.provide(
+    TeamAlerts.layer.pipe(Layer.provideMerge(Layer.merge(TeamBoard.layer, PersonalList.layer))),
+  ),
 );

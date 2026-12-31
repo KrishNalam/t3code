@@ -10,6 +10,8 @@ import {
   canLinkTeamIssue,
   findTeamProject,
   foldTeamBoard,
+  isRoughIdea,
+  isTeamPlanNote,
   teamActionCommand,
   teamActionNeedsNote,
   teamIssueActions,
@@ -137,7 +139,9 @@ const make = Effect.gen(function* () {
       !issue ||
       !(input.action === "link"
         ? canLinkTeamIssue(issue, board)
-        : teamIssueActions(issue, board).includes(input.action)) ||
+        : input.action === "plan"
+          ? isRoughIdea(issue) && isTeamPlanNote(note)
+          : teamIssueActions(issue, board).includes(input.action)) ||
       (teamActionNeedsNote(input.action) && note === "")
     ) {
       return yield* new TeamBoardError({ reason: "refused" });

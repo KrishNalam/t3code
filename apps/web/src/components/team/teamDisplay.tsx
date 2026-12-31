@@ -25,7 +25,7 @@ export const PROJECT_STAGE = {
   { label: string; variant: string }
 >;
 
-export const NEW_IDEAS = "New ideas";
+export const NO_PROJECT = "No project yet";
 
 export const displayName = (identity: string) =>
   identity.includes("/") ? `${teamUser(identity)}'s agent` : identity;
@@ -66,7 +66,7 @@ export function ProjectTag({ name }: { name: string }) {
       {name}
     </Badge>
   ) : (
-    <Badge variant="outline">New idea</Badge>
+    <Badge variant="outline">{NO_PROJECT}</Badge>
   );
 }
 

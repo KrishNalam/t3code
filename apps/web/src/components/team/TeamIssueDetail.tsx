@@ -4,8 +4,10 @@ import type { TeamBoard, TeamIssue, TeamIssueAction } from "@t3tools/contracts/t
 import {
   canLinkTeamIssue,
   findTeamProject,
+  isRoughIdea,
   teamActionNeedsNote,
   teamIssueActions,
+  teamPlanNote,
 } from "@t3tools/shared/teamBoard";
 import { useId, useState } from "react";
 
@@ -14,7 +16,8 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Textarea } from "../ui/textarea";
-import { commandError, displayName, ErrorNote, LinkOrPath } from "./teamDisplay";
+import { ProjectPicker } from "./NewIdeaForm";
+import { commandError, displayName, ErrorNote, Field, LinkOrPath } from "./teamDisplay";
 import { IssueHistory } from "./TeamUpdates";
 import { teamEnvironment } from "./useTeamBoard";
 import { useTeamChat } from "./useTeamChat";
@@ -29,6 +32,7 @@ const ACTION_LABELS: Record<TeamIssueAction, string> = {
   fail: "Send back",
   reopen: "Reopen",
   link: "Save",
+  plan: "Make it an issue",
 };
 
 export function TeamIssueDetail({
@@ -66,6 +70,9 @@ export function TeamIssueDetail({
             {issue.acceptance}
           </p>
         </div>
+      ) : null}
+      {isRoughIdea(issue) ? (
+        <PlanIdea issue={issue} board={board} environmentId={environmentId} />
       ) : null}
       <WorkPlace issue={issue} board={board} environmentId={environmentId} />
       <IssueHistory events={board.events.filter((event) => event.issueId === issue.id)} />
@@ -116,6 +123,76 @@ export function TeamIssueDetail({
   );
 }
 
+/** Fills in what a rough idea is missing, so anyone can pick it up. */
+function PlanIdea({
+  issue,
+  board,
+  environmentId,
+}: {
+  issue: TeamIssue;
+  board: TeamBoard;
+  environmentId: EnvironmentId;
+}) {
+  const id = useId();
+  const act = useAtomCommand(teamEnvironment.act, { reportFailure: false });
+  const [editing, setEditing] = useState(false);
+  const [project, setProject] = useState(issue.project);
+  const [acceptance, setAcceptance] = useState(issue.acceptance);
+  const [error, setError] = useState<string | null>(null);
+  if (!editing) {
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="min-w-48 flex-1 text-muted-foreground">
+          {`Rough idea. It still needs ${[
+            ...(issue.project ? [] : ["a project"]),
+            ...(issue.acceptance ? [] : ["a clear finish"]),
+          ].join(" and ")}.`}
+        </p>
+        <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
+          {ACTION_LABELS.plan}
+        </Button>
+      </div>
+    );
+  }
+  const save = async () => {
+    const result = await act({
+      environmentId,
+      input: { issueId: issue.id, action: "plan", note: teamPlanNote({ project, acceptance }) },
+    });
+    setError(result._tag === "Failure" ? commandError(result) : null);
+  };
+  const complete = project !== "" && acceptance.trim() !== "";
+  return (
+    <form
+      className="flex flex-col gap-4 rounded-lg border p-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (complete) void save();
+      }}
+    >
+      <ProjectPicker board={board} initial={issue.project} onChange={setProject} />
+      <Field id={`${id}-acceptance`} label="Done when">
+        <Textarea
+          id={`${id}-acceptance`}
+          value={acceptance}
+          maxLength={1900}
+          onChange={(event) => setAcceptance(event.target.value)}
+          placeholder="What a teammate should see when they check it"
+        />
+      </Field>
+      <ErrorNote>{error}</ErrorNote>
+      <div className="flex gap-2">
+        <Button size="sm" type="submit" disabled={!complete}>
+          {ACTION_LABELS.plan}
+        </Button>
+        <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 function WorkPlace({
   issue,
   board,
@@ -148,7 +225,7 @@ function WorkPlace({
             <LinkOrPath value={place} />
           ) : (
             <span className="text-muted-foreground">
-              {issue.project ? "Not set yet" : "Nowhere yet: this is a new idea"}
+              {issue.project ? "Not set yet" : "Nowhere yet: it has no project"}
             </span>
           )}
           {canLinkTeamIssue(issue, board) ? (

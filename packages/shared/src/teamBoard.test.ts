@@ -3,10 +3,12 @@ import { expect, it } from "vite-plus/test";
 
 import {
   foldTeamBoard,
+  isRoughIdea,
   type RawBoardEvent,
   teamActionCommand,
   teamIssueActions,
   teamIssueText,
+  teamPlanNote,
   teamProjectRemovalText,
   teamProjectStage,
   teamProjectText,
@@ -134,4 +136,21 @@ it("moves a planned project along as its link and version are filled in", () => 
   expect(stage("", "")).toEqual(["notStarted"]);
   expect(stage("~/atlas", "")).toEqual(["inProgress"]);
   expect(stage("~/atlas", "1.0")).toEqual(["ready"]);
+});
+
+it("makes a rough idea an issue once, and never rewrites what someone is working to", () => {
+  const idea = { type: "task", by: "alex", text: "Faster uploads" };
+  const plan = (acceptance: string) =>
+    act("robin", "plan", teamPlanNote({ project: "Atlas", acceptance }));
+  const view = (...entries: Omit<RawBoardEvent, "id" | "ts">[]) =>
+    board("alex", ["alex", "robin"], [idea, ...entries]).issues[0]!;
+  expect(isRoughIdea(view())).toBe(true);
+  const planned = view(plan("A 1 GB file\ntakes a minute."), plan("Changed later"));
+  expect(planned).toMatchObject({
+    title: "Faster uploads",
+    project: "Atlas",
+    acceptance: "A 1 GB file\ntakes a minute.",
+    status: "open",
+  });
+  expect(isRoughIdea(planned)).toBe(false);
 });
