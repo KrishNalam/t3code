@@ -19,6 +19,7 @@ import {
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Textarea } from "../ui/textarea";
+import { toastManager } from "../ui/toast";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { DetailSection, ListRow } from "./SplitView";
 import {
@@ -36,6 +37,9 @@ import { useTeamChat } from "./useTeamChat";
 const KINDS = ["App", "Browser add-on", "Scheduled agent", "Tool", "Other"];
 
 type Audience = "personal" | "workspace";
+const AUDIENCE_NAMES: Record<Audience, string> = { personal: "Personal", workspace: "Workspace" };
+const other = (audience: Audience): Audience =>
+  audience === "personal" ? "workspace" : "personal";
 
 const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
@@ -46,6 +50,58 @@ function audienceText(board: TeamBoard, audience: Audience): string {
   return audience === "personal" || others.length === 0
     ? "Only you"
     : `You and ${new Intl.ListFormat("en").format(others)}`;
+}
+
+/** Switches one of the viewer's own projects between personal and the workspace in one click. */
+function MoveProject({
+  project,
+  board,
+  environmentId,
+}: {
+  project: TeamProject;
+  board: TeamBoard;
+  environmentId: EnvironmentId;
+}) {
+  const publish = useAtomCommand(teamEnvironment.publishProject, { reportFailure: false });
+  const [moving, setMoving] = useState(false);
+  if (project.owner !== board.viewer) return null;
+  const { name, about, kind, link, version, setup } = project;
+  const move = async (to: Audience, undoing = false) => {
+    const input = { name, about, kind, link, version, setup, private: to === "personal" };
+    const result = await publish({ environmentId, input });
+    if (result._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: `${name} wasn't moved`,
+        description: commandError(result),
+      });
+      return;
+    }
+    toastManager.add({
+      type: "success",
+      title: `${name} is now in ${AUDIENCE_NAMES[to]}`,
+      description: `Who can see it: ${audienceText(board, to)}`,
+      ...(undoing
+        ? {}
+        : { actionProps: { children: "Undo", onClick: () => void move(other(to), true) } }),
+    });
+  };
+  const to = other(audienceOf(project));
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      className="relative"
+      disabled={moving}
+      onClick={async () => {
+        setMoving(true);
+        await move(to);
+        setMoving(false);
+      }}
+    >
+      {`Move to ${AUDIENCE_NAMES[to]}`}
+    </Button>
+  );
 }
 
 export function TeamProjects({
@@ -99,7 +155,7 @@ export function TeamProjects({
       </div>
       {groups.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          No projects here yet. Add one, or move one here with Update.
+          No projects here yet. Add one, or move one here from the other group.
         </p>
       ) : (
         groups.map(({ title, projects }) => (
@@ -189,23 +245,24 @@ function ProjectCard({
       {facts.length > 0 ? (
         <p className="text-xs text-muted-foreground">{facts.join(" · ")}</p>
       ) : null}
-      {project.link || stage === "ready" ? (
-        <div className="mt-auto flex min-h-8 items-center justify-between gap-3 pt-1">
-          <span className="relative min-w-0 truncate text-xs text-muted-foreground">
-            <LinkOrPath value={project.link} />
-          </span>
-          {stage === "ready" ? (
-            <Button
-              size="sm"
-              variant="outline"
-              className="relative"
-              onClick={() => void setUpProject(project)}
-            >
-              Set up with an agent
-            </Button>
-          ) : null}
-        </div>
+      {project.link ? (
+        <span className="relative max-w-full self-start truncate text-xs text-muted-foreground">
+          <LinkOrPath value={project.link} />
+        </span>
       ) : null}
+      <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
+        {stage === "ready" ? (
+          <Button
+            size="sm"
+            variant="outline"
+            className="relative"
+            onClick={() => void setUpProject(project)}
+          >
+            Set up with an agent
+          </Button>
+        ) : null}
+        <MoveProject project={project} board={board} environmentId={environmentId} />
+      </div>
     </li>
   );
 }
@@ -253,7 +310,10 @@ function ProjectDetail({
             </p>
           ) : null}
           <DetailSection title="Who can see it">
-            {audienceText(board, audienceOf(project))}
+            <span className="flex flex-wrap items-center justify-between gap-2">
+              {audienceText(board, audienceOf(project))}
+              <MoveProject project={project} board={board} environmentId={environmentId} />
+            </span>
           </DetailSection>
           {project.link ? (
             <DetailSection title="Where it is">
@@ -344,7 +404,7 @@ export function PublishProjectForm({
   const linkMissing = version.trim() !== "" && link.trim() === "";
   const ready = name.trim() !== "" && !linkMissing && !taken && !saving;
   const audienceOption = (option: Audience) =>
-    `${option === "personal" ? "Personal" : "Workspace"}: ${audienceText(board, option)}`;
+    `${AUDIENCE_NAMES[option]}: ${audienceText(board, option)}`;
   const submit = async () => {
     setSaving(true);
     setError(null);
