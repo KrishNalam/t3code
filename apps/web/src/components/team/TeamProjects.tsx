@@ -1,7 +1,7 @@
 /* oxlint-disable t3code/no-untranslated-copy -- fork-only: catalog edits would conflict with every upstream sync */
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { TeamBoard, TeamProject } from "@t3tools/contracts/team";
-import { findTeamProject, isOnBoard, teamProjectStage } from "@t3tools/shared/teamBoard";
+import { findTeamProject, teamProjectStage } from "@t3tools/shared/teamBoard";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
@@ -35,24 +35,16 @@ import { useTeamChat } from "./useTeamChat";
 
 const KINDS = ["App", "Browser add-on", "Scheduled agent", "Tool", "Other"];
 
-/** In place of a team's name, which can't have a colon: only the viewer. */
-const ONLY_ME = ":me";
+type Audience = "personal" | "workspace";
 
 const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
-const audienceOf = (board: TeamBoard, project: TeamProject) =>
-  project.private ? ONLY_ME : project.team || board.name;
+const audienceOf = (project: TeamProject): Audience => (project.private ? "personal" : "workspace");
 
-const teamsOf = (board: TeamBoard) =>
-  board.teams.length > 0 ? board.teams : [{ name: board.name, members: board.members }];
-
-/** Who sees what is shared with this team, or kept from every team. */
-function audienceText(board: TeamBoard, audience: string): string {
-  if (audience === ONLY_ME) return "Only you";
-  const members = teamsOf(board).find(({ name }) => name === audience)?.members ?? [];
-  const others = members.filter((member) => member !== board.viewer);
-  return others.length === 0
-    ? "Only you until someone joins the team"
+function audienceText(board: TeamBoard, audience: Audience): string {
+  const others = board.members.filter((member) => member !== board.viewer);
+  return audience === "personal" || others.length === 0
+    ? "Only you"
     : `You and ${new Intl.ListFormat("en").format(others)}`;
 }
 
@@ -69,12 +61,12 @@ export function TeamProjects({
   const chosenName = useSearch({ from: "/_chat/team" }).project ?? "";
   const show = (project: string | null) =>
     void navigate({ to: "/team", search: { view: "projects", ...(project ? { project } : {}) } });
-  const [preferred, setPreferred] = useState(ONLY_ME);
-  const seenBy = (audience: string) =>
-    board.projects.filter((project) => audienceOf(board, project) === audience);
+  const [preferred, setPreferred] = useState<Audience>("personal");
+  const seenBy = (audience: Audience) =>
+    board.projects.filter((project) => audienceOf(project) === audience);
   const chosen =
     findTeamProject(seenBy(preferred), chosenName) ?? findTeamProject(board.projects, chosenName);
-  const audience = chosen ? audienceOf(board, chosen) : preferred;
+  const audience = chosen ? audienceOf(chosen) : preferred;
   const shown = seenBy(audience);
   const groups = [
     {
@@ -93,15 +85,13 @@ export function TeamProjects({
           aria-label="Whose projects"
           value={[audience]}
           onValueChange={([next]) => {
-            if (next === undefined) return;
+            if (next !== "personal" && next !== "workspace") return;
             setPreferred(next);
             if (chosen) show(null);
           }}
         >
-          <Toggle value={ONLY_ME}>{`Personal · ${seenBy(ONLY_ME).length}`}</Toggle>
-          {teamsOf(board).map(({ name }) => (
-            <Toggle key={name} value={name}>{`${name} · ${seenBy(name).length}`}</Toggle>
-          ))}
+          <Toggle value="personal">{`Personal · ${seenBy("personal").length}`}</Toggle>
+          <Toggle value="workspace">{`Workspace · ${seenBy("workspace").length}`}</Toggle>
         </ToggleGroup>
         <p className="text-sm text-muted-foreground">
           {`Who can see these: ${audienceText(board, audience)}`}
@@ -220,13 +210,8 @@ function ProjectCard({
   );
 }
 
-/** The board only has its own team's issues, so another team's project shows none. */
 const openIssues = (board: TeamBoard, project: TeamProject) =>
-  project.private || isOnBoard(project, board)
-    ? board.issues.filter(
-        (issue) => issue.status !== "done" && sameName(issue.project, project.name),
-      )
-    : [];
+  board.issues.filter((issue) => issue.status !== "done" && sameName(issue.project, project.name));
 
 function ProjectDetail({
   project,
@@ -268,7 +253,7 @@ function ProjectDetail({
             </p>
           ) : null}
           <DetailSection title="Who can see it">
-            {audienceText(board, audienceOf(board, project))}
+            {audienceText(board, audienceOf(project))}
           </DetailSection>
           {project.link ? (
             <DetailSection title="Where it is">
@@ -311,9 +296,7 @@ function ProjectDetail({
               variant="ghost"
               onClick={async () => {
                 if (!confirming) return setConfirming(true);
-                const { name, team } = project;
-                const input = project.private || !team ? { name } : { name, team };
-                const result = await remove({ environmentId, input });
+                const result = await remove({ environmentId, input: { name: project.name } });
                 setConfirming(false);
                 if (result._tag === "Failure") setError(commandError(result));
                 else onRemoved();
@@ -354,18 +337,14 @@ export function PublishProjectForm({
   const [link, setLink] = useState(project?.link ?? "");
   const [version, setVersion] = useState(project?.version ?? "");
   const [setup, setSetup] = useState(project?.setup ?? "");
-  const [audience, setAudience] = useState(project ? audienceOf(board, project) : ONLY_ME);
+  const [audience, setAudience] = useState<Audience>(project ? audienceOf(project) : "personal");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const taken = board.projects.find(
-    (other) =>
-      findTeamProject([other], name) !== undefined &&
-      (other.owner === board.viewer ? !project : audienceOf(board, other) === audience),
-  );
+  const taken = project ? undefined : findTeamProject(board.projects, name);
   const linkMissing = version.trim() !== "" && link.trim() === "";
   const ready = name.trim() !== "" && !linkMissing && !taken && !saving;
-  const audienceOption = (option: string) =>
-    option === ONLY_ME ? "Personal: only you" : `${option}: ${audienceText(board, option)}`;
+  const audienceOption = (option: Audience) =>
+    `${option === "personal" ? "Personal" : "Workspace"}: ${audienceText(board, option)}`;
   const submit = async () => {
     setSaving(true);
     setError(null);
@@ -376,8 +355,7 @@ export function PublishProjectForm({
       link: link.trim(),
       version: version.trim(),
       setup,
-      private: audience === ONLY_ME,
-      ...(audience === ONLY_ME ? {} : { team: audience }),
+      private: audience === "personal",
     };
     const result = await publish({ environmentId, input });
     setSaving(false);
@@ -442,12 +420,12 @@ export function PublishProjectForm({
               placeholder="What a teammate or their agent has to do. No passwords or keys."
             />
           </Field>
-          <Select value={audience} onValueChange={(next) => setAudience(next ?? ONLY_ME)}>
+          <Select value={audience} onValueChange={(next) => next && setAudience(next)}>
             <SelectTrigger size="sm" className="w-auto" aria-label="Who can see it">
               <SelectValue>{audienceOption(audience)}</SelectValue>
             </SelectTrigger>
             <SelectPopup>
-              {[ONLY_ME, ...teamsOf(board).map((team) => team.name)].map((option) => (
+              {(["personal", "workspace"] as const).map((option) => (
                 <SelectItem key={option} value={option}>
                   {audienceOption(option)}
                 </SelectItem>
