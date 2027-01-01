@@ -4,7 +4,7 @@ import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
 import type { PersonalItem, TeamBoard, TeamBoardResult, TeamIssue } from "@t3tools/contracts/team";
 import { itemsForLater } from "@t3tools/shared/personalList";
-import { findTeamProject, teamQueue, teamUser } from "@t3tools/shared/teamBoard";
+import { concernsViewer, findTeamProject, teamQueue, teamUser } from "@t3tools/shared/teamBoard";
 import { useNavigate } from "@tanstack/react-router";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { type ReactNode, useSyncExternalStore } from "react";
@@ -88,7 +88,9 @@ export function ForYou({
     })),
     ...toApply.map(({ company, role }) => ({ title: `Apply to ${company}`, detail: role })),
   ];
-  const free = (board?.issues ?? []).filter((issue) => issue.status === "open");
+  const free = board
+    ? board.issues.filter((issue) => issue.status === "open" && concernsViewer(issue, board))
+    : [];
   const names = [
     ...new Set([
       // Projects nobody has started have no link yet.
@@ -273,7 +275,7 @@ export function ForYou({
     updates: {
       body: board ? (
         <div className="flex flex-col gap-4">
-          <TeamUpdates board={board} />
+          <TeamUpdates board={board} everyone={false} />
         </div>
       ) : null,
     },

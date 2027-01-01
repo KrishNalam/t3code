@@ -1,5 +1,5 @@
 /* oxlint-disable t3code/no-untranslated-copy -- fork-only: catalog edits would conflict with every upstream sync */
-import { ArrowLeftIcon } from "lucide-react";
+import { ArrowLeftIcon, ChevronRightIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
@@ -73,19 +73,41 @@ export function DetailSection({ title, children }: { title: string; children: Re
 export function ListGroup({
   title,
   count,
+  expanded,
+  onToggle,
+  action,
   children,
 }: {
   title: string;
   count: number;
+  expanded: boolean;
+  onToggle: () => void;
+  action?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <section>
-      <h2 className="sticky top-0 z-1 flex items-baseline gap-1.5 bg-background px-2 pt-3 pb-1 text-xs font-medium text-muted-foreground">
-        {title}
-        <span className="font-normal tabular-nums">{count}</span>
-      </h2>
-      <ul>{children}</ul>
+      <div className="sticky top-0 z-1 flex items-center gap-1 bg-background pt-2 pb-1">
+        <h2 className="min-w-0 flex-1 text-xs font-medium text-muted-foreground">
+          <button
+            type="button"
+            aria-expanded={expanded}
+            onClick={onToggle}
+            className="flex min-h-7 w-full cursor-pointer items-center gap-1.5 rounded-md px-2 text-left hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          >
+            <ChevronRightIcon
+              aria-hidden
+              className={cn("size-3.5 shrink-0", expanded ? "rotate-90" : "rtl:rotate-180")}
+            />
+            <span className="truncate" dir="auto">
+              {title}
+            </span>
+            <span className="font-normal tabular-nums">{count}</span>
+          </button>
+        </h2>
+        {action}
+      </div>
+      {expanded ? <ul>{children}</ul> : null}
     </section>
   );
 }

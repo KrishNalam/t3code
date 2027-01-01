@@ -5,6 +5,7 @@ import {
   type TeamIssueActInput,
   type TeamIssueCreateInput,
   type TeamProjectPublishInput,
+  type TeamProjectFollowInput,
   type TeamProjectRemoveInput,
 } from "@t3tools/contracts/team";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
@@ -12,6 +13,7 @@ import {
   canLinkTeamIssue,
   findTeamProject,
   foldTeamBoard,
+  isFollowed,
   isRoughIdea,
   isTeamPlanNote,
   teamActionCommand,
@@ -51,6 +53,7 @@ export class TeamBoard extends Context.Service<
       input: TeamProjectPublishInput,
     ) => Effect.Effect<void, TeamBoardError>;
     readonly removeProject: (input: TeamProjectRemoveInput) => Effect.Effect<void, TeamBoardError>;
+    readonly followProject: (input: TeamProjectFollowInput) => Effect.Effect<void, TeamBoardError>;
   }
 >()("t3/team/TeamBoard") {}
 
@@ -73,6 +76,9 @@ const RawEvent = Schema.fromJsonString(
 const PrivateProjects = Schema.fromJsonString(Schema.Array(TeamProject));
 const decodePrivateProjects = Schema.decodeEffect(PrivateProjects);
 const encodePrivateProjects = Schema.encodeEffect(PrivateProjects);
+const FollowedProjects = Schema.fromJsonString(Schema.Array(Schema.String));
+const decodeFollowed = Schema.decodeEffect(FollowedProjects);
+const encodeFollowed = Schema.encodeEffect(FollowedProjects);
 const decodeTeamList = Schema.decodeEffect(TeamList);
 const decodeTeamSummary = Schema.decodeEffect(TeamSummary);
 const decodeRawEvent = Schema.decodeOption(RawEvent);
@@ -87,6 +93,7 @@ const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const { stateDir } = yield* ServerConfig.ServerConfig;
   const privatePath = path.join(stateDir, "team-private-projects.json");
+  const followedPath = path.join(stateDir, "team-followed-projects.json");
   const projectChanges = yield* Semaphore.make(1);
 
   // An empty label signs as the person. A server started from a T3 thread would sign as that thread.
@@ -126,12 +133,22 @@ const make = Effect.gen(function* () {
     const text = yield* fileSystem.readFileString(current.file).pipe(Effect.mapError(unavailable));
     const events = text.split("\n").flatMap((line) => Option.toArray(decodeRawEvent(line)));
     const { name, viewer, members } = current;
-    return { name, viewer, members, ...foldTeamBoard(events) };
+    const folded = foldTeamBoard(events, { viewer, members });
+    return { name, viewer, members, ...folded, followed: [] };
   });
 
   // Fails on a file it can't read, so a change never replaces it with an empty list.
   const readPrivate = fileSystem.readFileString(privatePath).pipe(
     Effect.flatMap(decodePrivateProjects),
+    Effect.catchIf(
+      (error) => error._tag === "PlatformError" && error.reason._tag === "NotFound",
+      () => Effect.succeed([]),
+    ),
+    Effect.mapError(unavailable),
+  );
+
+  const readFollowed = fileSystem.readFileString(followedPath).pipe(
+    Effect.flatMap(decodeFollowed),
     Effect.catchIf(
       (error) => error._tag === "PlatformError" && error.reason._tag === "NotFound",
       () => Effect.succeed([]),
@@ -154,7 +171,12 @@ const make = Effect.gen(function* () {
     const projects = [...shared.projects, ...hidden].toSorted((a, b) =>
       a.name.localeCompare(b.name),
     );
-    return { ...shared, projects };
+    const followed = yield* readFollowed.pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("followed projects not readable", error).pipe(Effect.as([])),
+      ),
+    );
+    return { ...shared, projects, followed };
   }).pipe(Effect.withSpan("TeamBoard.read"));
 
   const requireBoard = Effect.gen(function* () {
@@ -237,7 +259,22 @@ const make = Effect.gen(function* () {
     if (mine) yield* savePrivate(kept.filter((project) => project !== mine));
   }, projectChanges.withPermits(1));
 
-  return TeamBoard.of({ read, create, act, publishProject, removeProject });
+  const followProject = Effect.fn("TeamBoard.followProject")(function* ({
+    name,
+    follow,
+  }: TeamProjectFollowInput) {
+    const others = (yield* readFollowed).filter(
+      (other) => !isFollowed({ followed: [name] }, other),
+    );
+    yield* encodeFollowed(follow ? [...others, name] : others).pipe(
+      Effect.flatMap((contents) => writeFileStringAtomically({ filePath: followedPath, contents })),
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+      Effect.mapError(unavailable),
+    );
+  }, projectChanges.withPermits(1));
+
+  return TeamBoard.of({ read, create, act, publishProject, removeProject, followProject });
 });
 
 export const layer = Layer.effect(TeamBoard, make).pipe(Layer.provide(ProcessRunner.layer));

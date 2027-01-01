@@ -43,6 +43,11 @@ export function createTeamEnvironmentAtoms<R, E>(
       tag: WS_METHODS.teamProjectRemove,
       onSettled: refresh,
     }),
+    followProject: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:team:follow-project",
+      tag: WS_METHODS.teamProjectFollow,
+      onSettled: refresh,
+    }),
     changePersonal: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:team:change-personal",
       tag: WS_METHODS.teamPersonalChange,

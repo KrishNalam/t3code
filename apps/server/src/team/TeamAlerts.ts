@@ -62,7 +62,7 @@ function teamAlertMessage(board: TeamBoardData, alerts: ReturnType<typeof teamAl
     `[Team workspace] New on the "${board.name}" board, waiting on ${board.viewer}:`,
     ...alerts.map(({ issue, event }) =>
       [
-        `- #${issue.id} "${issue.title}": ${REASONS[issue.status]} (${teamUser(event.actor)})`,
+        `- #${issue.id} "${issue.title}": ${issue.asked === board.viewer ? "a teammate asked them" : REASONS[issue.status]} (${teamUser(event.actor)})`,
         ...(event.note ? [`  Note: ${event.note}`] : []),
       ].join("\n"),
     ),
