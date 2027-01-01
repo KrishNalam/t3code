@@ -6,6 +6,8 @@ export interface TeamSearch {
   readonly view?: TeamView;
   readonly issue?: number;
   readonly project?: string;
+  /** Teammates' own issues too. */
+  readonly everyone?: true;
 }
 
 export function teamSearchFromUrl(search: Record<string, unknown>): TeamSearch {
@@ -15,5 +17,6 @@ export function teamSearchFromUrl(search: Record<string, unknown>): TeamSearch {
     ...(view ? { view } : {}),
     ...(Number.isInteger(issue) && issue > 0 ? { issue } : {}),
     ...(typeof search.project === "string" && search.project ? { project: search.project } : {}),
+    ...(search.everyone === true ? { everyone: true } : {}),
   };
 }

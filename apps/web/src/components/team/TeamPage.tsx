@@ -1,7 +1,13 @@
 /* oxlint-disable t3code/no-untranslated-copy -- fork-only: catalog edits would conflict with every upstream sync */
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { PersonalItem, TeamBoard, TeamIssue, TeamProject } from "@t3tools/contracts/team";
-import { isRoughIdea } from "@t3tools/shared/teamBoard";
+import type {
+  PersonalItem,
+  TeamBoard,
+  TeamIssue,
+  TeamIssueStatus,
+  TeamProject,
+} from "@t3tools/contracts/team";
+import { concernsViewer, isRoughIdea, nestTeamSteps, teamQueue } from "@t3tools/shared/teamBoard";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { LayoutGridIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
@@ -9,16 +15,25 @@ import { useState } from "react";
 import { isElectron } from "~/env";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup } from "../ui/dialog";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SidebarInset } from "../ui/sidebar";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { FollowProject } from "./FollowProject";
 import { ForYou } from "./ForYou";
 import { NewIdeaForm } from "./NewIdeaForm";
 import { ListGroup, ListRow, SplitView } from "./SplitView";
-import { NO_PROJECT, projectLabel, splitTitle, StatusDot, teamProjectNames } from "./teamDisplay";
+import {
+  NO_PROJECT,
+  projectLabel,
+  splitTitle,
+  STATUS,
+  StatusDot,
+  teamProjectNames,
+} from "./teamDisplay";
 import { PublishProjectForm, TeamProjects } from "./TeamProjects";
 import { TeamIssueDetail } from "./TeamIssueDetail";
 import { DEFAULT_TEAM_VIEW, type TeamView } from "./teamSearch";
@@ -47,21 +62,14 @@ const FILTERS: Record<IssueFilter, (issue: TeamIssue) => boolean> = {
   done: (issue) => issue.status === "done",
 };
 
-/** From most to least in need of someone. Every issue is in exactly one. */
-const STAGES: readonly {
-  readonly title: string;
-  readonly includes: (issue: TeamIssue) => boolean;
-}[] = [
-  { title: "Needs check", includes: (issue) => issue.status === "review" },
-  { title: "Blocked", includes: (issue) => issue.status === "blocked" },
-  { title: "In progress", includes: (issue) => issue.status === "inProgress" },
-  {
-    title: "Ready to pick up",
-    includes: (issue) =>
-      (issue.status === "open" || issue.status === "assigned") && !isRoughIdea(issue),
-  },
-  { title: "Rough ideas", includes: isRoughIdea },
-  { title: "Done", includes: (issue) => issue.status === "done" },
+/** From most to least in need of someone. */
+const STATUS_ORDER: readonly TeamIssueStatus[] = [
+  "review",
+  "blocked",
+  "inProgress",
+  "assigned",
+  "open",
+  "done",
 ];
 
 export function TeamPage() {
@@ -194,6 +202,8 @@ function BoardView({
   view: Exclude<TeamView, "you">;
   onPublish: (project: TeamProject | null) => void;
 }) {
+  const navigate = useNavigate();
+  const everyone = useSearch({ from: "/_chat/team" }).everyone === true;
   switch (view) {
     case "issues":
       return <Ideas board={board} environmentId={environmentId} />;
@@ -201,29 +211,66 @@ function BoardView({
       return <TeamProjects board={board} environmentId={environmentId} onPublish={onPublish} />;
     case "updates":
       return (
-        <div className="min-h-0 flex-1 overflow-y-auto p-4">
-          <TeamUpdates board={board} />
+        <div className="flex min-h-0 flex-1 flex-col items-start gap-3 overflow-y-auto p-4">
+          <ScopeSwitch
+            everyone={everyone}
+            onChange={(next) =>
+              void navigate({
+                to: "/team",
+                search: { view, ...(next ? { everyone: true } : {}) },
+              })
+            }
+          />
+          <div className="w-full">
+            <TeamUpdates board={board} everyone={everyone} />
+          </div>
         </div>
       );
   }
+}
+
+/** Whose issues a page shows. The choice is in the address, so links and Back keep it. */
+function ScopeSwitch({
+  everyone,
+  onChange,
+}: {
+  everyone: boolean;
+  onChange: (everyone: boolean) => void;
+}) {
+  return (
+    <ToggleGroup
+      aria-label="Whose"
+      value={[everyone ? "everyone" : "me"]}
+      onValueChange={([next]) => next && onChange(next === "everyone")}
+    >
+      <Toggle value="me">For me</Toggle>
+      <Toggle value="everyone">Everyone</Toggle>
+    </ToggleGroup>
+  );
 }
 
 function Ideas({ board, environmentId }: { board: TeamBoard; environmentId: EnvironmentId }) {
   const navigate = useNavigate();
   const search = useSearch({ from: "/_chat/team" });
   const project = search.project ?? ALL_PROJECTS;
+  const everyone = search.everyone === true;
   const [filter, setFilter] = useState<IssueFilter>("active");
-  const show = (issue: number | null, only = project) =>
+  /** Projects the person opened or closed, against how the page starts out. */
+  const [toggled, setToggled] = useState<readonly string[]>([]);
+  const show = (next: { issue?: number | null; project?: string; everyone?: boolean }) => {
+    const only = next.project ?? project;
     void navigate({
       to: "/team",
       search: {
         view: "issues",
-        ...(issue ? { issue } : {}),
+        ...(next.issue ? { issue: next.issue } : {}),
         ...(only ? { project: only } : {}),
+        ...((next.everyone ?? everyone) ? { everyone: true } : {}),
       },
     });
+  };
   const chosen = board.issues.find((issue) => issue.id === search.issue);
-  const shown = board.issues.filter(
+  const matching = board.issues.filter(
     (issue) =>
       // An opened issue stays in the list after an action moves it out of the filter.
       issue === chosen ||
@@ -233,15 +280,37 @@ function Ideas({ board, environmentId }: { board: TeamBoard; environmentId: Envi
             ? issue.project === ""
             : issue.project.toLowerCase() === project.toLowerCase()))),
   );
-  const groups = STAGES.map(({ title, includes }) => ({
-    title,
-    issues: shown.filter(includes),
-  })).filter(({ issues }) => issues.length > 0);
-  const selected = chosen ?? groups[0]?.issues[0];
+  const shown = matching.filter(
+    (issue) => everyone || issue === chosen || concernsViewer(issue, board),
+  );
+  const { main, steps } = nestTeamSteps(shown);
+  const hidden = nestTeamSteps(matching).main.length - main.length;
+  const waiting = new Set(teamQueue(board));
+  const groups = [...Map.groupBy(main, (issue) => projectLabel(board, issue.project))]
+    .map(([name, issues]) => ({
+      name,
+      issues: issues.toSorted(
+        (a, b) =>
+          Number(waiting.has(b)) - Number(waiting.has(a)) ||
+          STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status),
+      ),
+    }))
+    .toSorted((a, b) => Number(!a.name) - Number(!b.name) || a.name.localeCompare(b.name));
+  // Everyone's issues are too many to scroll past, so only the projects show at first.
+  const startsOpen = !everyone || project !== ALL_PROJECTS || groups.length === 1;
+  const isExpanded = (name: string) => startsOpen !== toggled.includes(name);
+  const selected = chosen ?? groups.find(({ name }) => isExpanded(name))?.issues[0];
   return (
     <SplitView
       toolbar={
         <>
+          <ScopeSwitch
+            everyone={everyone}
+            onChange={(next) => {
+              setToggled([]);
+              show({ everyone: next });
+            }}
+          />
           <ToggleGroup
             aria-label="Filter ideas"
             value={[filter]}
@@ -249,7 +318,7 @@ function Ideas({ board, environmentId }: { board: TeamBoard; environmentId: Envi
               const next = ISSUE_FILTERS.find((option) => option.value === value[0]);
               if (!next) return;
               setFilter(next.value);
-              if (chosen) show(null);
+              if (chosen) show({});
             }}
           >
             {ISSUE_FILTERS.map((option) => (
@@ -258,7 +327,13 @@ function Ideas({ board, environmentId }: { board: TeamBoard; environmentId: Envi
               </Toggle>
             ))}
           </ToggleGroup>
-          <Select value={project} onValueChange={(next) => show(null, next ?? ALL_PROJECTS)}>
+          <Select
+            value={project}
+            onValueChange={(next) => {
+              setToggled([]);
+              show({ project: next ?? ALL_PROJECTS });
+            }}
+          >
             <SelectTrigger size="sm" className="w-auto" aria-label="Project">
               <SelectValue>{project || "All projects"}</SelectValue>
             </SelectTrigger>
@@ -275,33 +350,59 @@ function Ideas({ board, environmentId }: { board: TeamBoard; environmentId: Envi
         </>
       }
       list={
-        groups.length === 0 ? (
-          <p className="px-2 py-3 text-sm text-muted-foreground">Nothing here.</p>
-        ) : (
-          groups.map(({ title, issues }) => (
-            <ListGroup key={title} title={title} count={issues.length}>
-              {issues.map((issue) => (
-                <ListRow
-                  key={issue.id}
-                  leading={<StatusDot issue={issue} />}
-                  title={splitTitle(issue.title).heading}
-                  trailing={
-                    issue.project && project === ALL_PROJECTS ? (
-                      <span
-                        className="max-w-32 shrink-0 truncate text-xs text-muted-foreground"
-                        dir="auto"
-                      >
-                        {projectLabel(board, issue.project)}
-                      </span>
-                    ) : null
-                  }
-                  selected={issue === selected}
-                  onClick={() => show(issue.id)}
-                />
-              ))}
-            </ListGroup>
-          ))
-        )
+        <>
+          {groups.length === 0 ? (
+            <p className="px-2 py-3 text-sm text-muted-foreground">
+              {everyone ? "Nothing here." : "Nothing here that involves you."}
+            </p>
+          ) : (
+            groups.map(({ name, issues }) => (
+              <ListGroup
+                key={name}
+                title={name || NO_PROJECT}
+                count={issues.length}
+                expanded={isExpanded(name)}
+                onToggle={() =>
+                  setToggled(
+                    toggled.includes(name)
+                      ? toggled.filter((other) => other !== name)
+                      : [...toggled, name],
+                  )
+                }
+                action={
+                  name ? (
+                    <FollowProject board={board} environmentId={environmentId} project={name} />
+                  ) : null
+                }
+              >
+                {issues.map((issue) => (
+                  <ListRow
+                    key={issue.id}
+                    leading={<StatusDot issue={issue} />}
+                    title={splitTitle(issue.title).heading}
+                    trailing={
+                      <RowNote
+                        issue={issue}
+                        waiting={waiting.has(issue)}
+                        steps={steps.get(issue.id)?.length ?? 0}
+                      />
+                    }
+                    selected={issue === selected}
+                    onClick={() => show({ issue: issue.id })}
+                  />
+                ))}
+              </ListGroup>
+            ))
+          )}
+          {!everyone && hidden > 0 ? (
+            <div className="flex flex-wrap items-center gap-2 px-2 pt-4 text-xs text-muted-foreground">
+              <span>{`${hidden} more from teammates`}</span>
+              <Button size="xs" variant="ghost" onClick={() => show({ everyone: true })}>
+                Show everyone's
+              </Button>
+            </div>
+          ) : null}
+        </>
       }
       detail={
         selected ? (
@@ -310,11 +411,25 @@ function Ideas({ board, environmentId }: { board: TeamBoard; environmentId: Envi
             issue={selected}
             board={board}
             environmentId={environmentId}
+            onOpen={(issue) => show({ issue })}
           />
         ) : null
       }
       detailOpen={chosen !== undefined}
-      onBack={() => show(null)}
+      onBack={() => show({})}
     />
+  );
+}
+
+function RowNote({ issue, waiting, steps }: { issue: TeamIssue; waiting: boolean; steps: number }) {
+  return (
+    <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+      {steps > 0 ? `${steps} ${steps === 1 ? "step" : "steps"}` : null}
+      {waiting ? (
+        <Badge variant="warning">Waiting on you</Badge>
+      ) : (
+        <span>{isRoughIdea(issue) ? "Rough idea" : STATUS[issue.status].label}</span>
+      )}
+    </span>
   );
 }

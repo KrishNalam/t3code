@@ -44,6 +44,7 @@ export function teamActionNeedsNote(action: TeamIssueAction): boolean {
     action === "submit" ||
     action === "block" ||
     action === "fail" ||
+    action === "answer" ||
     action === "link" ||
     action === "plan"
   );
@@ -62,6 +63,51 @@ export function canLinkTeamIssue(issue: TeamIssue, { viewer }: Pick<TeamBoard, "
   );
 }
 
+const madeBy = (issue: TeamIssue, user: string) =>
+  teamUser(issue.reporter) === user ||
+  (issue.assignee !== null && teamUser(issue.assignee) === user);
+
+export const isFollowed = ({ followed }: Pick<TeamBoard, "followed">, project: string) =>
+  followed.some((name) => projectKey(name) === projectKey(project));
+
+/** The viewer or their agents added or hold it, someone asked them, or they follow its project. */
+export const concernsViewer = (
+  issue: TeamIssue,
+  board: Pick<TeamBoard, "viewer" | "followed">,
+): boolean =>
+  madeBy(issue, board.viewer) || issue.asked === board.viewer || isFollowed(board, issue.project);
+
+/** The issue a title refers to by its number. */
+function citedIssue(title: string, find: (id: number) => TeamIssue | undefined) {
+  for (const [, id] of title.matchAll(/#(\d+)/g)) {
+    const cited = find(Number(id));
+    if (cited) return cited;
+  }
+  return undefined;
+}
+
+/**
+ * Agents add an issue for each small step of a bigger one. Steps move under the issue they belong
+ * to when it is among `issues`, unless someone is asked about the step itself.
+ */
+export function nestTeamSteps(issues: readonly TeamIssue[]): {
+  readonly main: readonly TeamIssue[];
+  readonly steps: ReadonlyMap<number, readonly TeamIssue[]>;
+} {
+  const byId = new Map(issues.map((issue) => [issue.id, issue]));
+  const main: TeamIssue[] = [];
+  const steps = new Map<number, TeamIssue[]>();
+  for (const issue of issues) {
+    const parent = citedIssue(issue.title, (id) => (id < issue.id ? byId.get(id) : undefined));
+    if (!parent || issue.asked || teamUser(parent.reporter) !== teamUser(issue.reporter)) {
+      main.push(issue);
+    } else {
+      steps.set(parent.id, [...(steps.get(parent.id) ?? []), issue]);
+    }
+  }
+  return { main, steps };
+}
+
 /** The next steps the viewer can take. `link` is a detail, not a step. */
 export function teamIssueActions(
   issue: TeamIssue,
@@ -69,17 +115,21 @@ export function teamIssueActions(
 ): readonly TeamIssueAction[] {
   const mine = issue.assignee === viewer;
   const mineOrMyAgents = issue.assignee !== null && teamUser(issue.assignee) === viewer;
+  const answer: readonly TeamIssueAction[] = issue.asked === viewer ? ["answer"] : [];
   switch (issue.status) {
     case "open":
     case "assigned":
       return ["claim"];
     case "inProgress":
-      return mine ? ["submit", "block", "release"] : mineOrMyAgents ? ["release"] : [];
+      return mine ? ["submit", "block", "release"] : mineOrMyAgents ? ["release"] : answer;
     case "blocked":
-      return mine ? ["unblock", "release"] : mineOrMyAgents ? ["release"] : [];
-    case "review":
-      // Nobody passes their own work, unless there is nobody else to ask.
-      return mine && members.length > 1 ? [] : ["pass", "fail"];
+      return mine ? ["unblock", "release"] : mineOrMyAgents ? ["release"] : answer;
+    case "review": {
+      const reporter = teamUser(issue.reporter);
+      // Whoever wanted the work checks it. If they left the team, anyone but the worker can.
+      const mayCheck = members.includes(reporter) ? reporter === viewer : !mine;
+      return mayCheck || issue.asked === viewer || members.length === 1 ? ["pass", "fail"] : [];
+    }
     case "done":
       // The board only lets the worker's own account reopen.
       return issue.assignee === null || mineOrMyAgents ? ["reopen"] : [];
@@ -90,9 +140,27 @@ export function teamIssueActions(
 export function teamAlerts(board: TeamBoard) {
   return teamQueue(board).flatMap((issue) => {
     const event = board.events.find(
-      (entry) => entry.issueId === issue.id && entry.kind !== "progress",
+      (entry) =>
+        entry.issueId === issue.id &&
+        (entry.kind !== "progress" ||
+          (issue.asked === board.viewer && mentions(entry.note, `@${board.viewer}`))),
     );
     return event && event.actor !== board.viewer ? [{ issue, event }] : [];
+  });
+}
+
+/** What teammates added to projects the viewer follows, without the small steps. */
+export function followedNews(board: TeamBoard) {
+  const main = new Map(nestTeamSteps(board.issues).main.map((issue) => [issue.id, issue]));
+  return board.events.flatMap((event) => {
+    const issue = event.kind === "create" ? main.get(event.issueId) : undefined;
+    return issue &&
+      issue.status !== "done" &&
+      issue.assignee !== board.viewer &&
+      teamUser(issue.reporter) !== board.viewer &&
+      isFollowed(board, issue.project)
+      ? [{ issue, event }]
+      : [];
   });
 }
 
@@ -100,19 +168,15 @@ export function teamAlerts(board: TeamBoard) {
 export function teamQueue(board: TeamBoard): readonly TeamIssue[] {
   const { viewer } = board;
   return board.issues.filter((issue) => {
-    const mine = issue.assignee === viewer;
+    if (issue.asked !== null) return issue.asked === viewer;
     switch (issue.status) {
       case "assigned":
       case "inProgress":
-        return mine;
+        return issue.assignee === viewer;
       case "blocked":
         return issue.assignee !== null && teamUser(issue.assignee) === viewer;
-      case "review": {
-        if (!teamIssueActions(issue, board).includes("pass")) return false;
-        // Someone who fixed their own report needs any other teammate to check it.
-        const reporter = teamUser(issue.reporter);
-        return reporter === viewer || reporter === teamUser(issue.assignee ?? "");
-      }
+      case "review":
+        return teamUser(issue.reporter) === viewer;
       default:
         return false;
     }
@@ -241,6 +305,8 @@ export function teamActionCommand(
       return { command: "progress", text: `${NEEDS_CHECK} ${note}` };
     case "fail":
       return { command: "progress", text: `${SENT_BACK} ${note}` };
+    case "answer":
+      return { command: "progress", text: note };
     case "link":
       return { command: "progress", text: `${WORKS_IN} ${oneLine(note)}` };
     case "plan":
@@ -255,9 +321,23 @@ export function teamActionCommand(
   }
 }
 
+/** A name inside a path, branch or address doesn't count. */
+const mentions = (text: string, name: string) =>
+  text
+    .split(/[\s()[\],;:!?'"’]+|\.(?=\s|$)/)
+    .some((word) => word.toLowerCase() === name.toLowerCase());
+
 export function foldTeamBoard(
   raw: readonly RawBoardEvent[],
+  { viewer, members }: Pick<TeamBoard, "viewer" | "members">,
 ): Pick<TeamBoard, "issues" | "events" | "projects"> {
+  /** The teammate a note is for. In a hand-in or a block, their name is enough without the @. */
+  const askedIn = (note: string, { assignee }: TeamIssue, plainName: boolean) =>
+    members.find(
+      (member) =>
+        member !== teamUser(assignee ?? "") &&
+        (mentions(note, `@${member}`) || (plainName && mentions(note, member))),
+    ) ?? null;
   const issues = new Map<number, TeamIssue>();
   const events: TeamEvent[] = [];
   const projects = new Map<string, TeamProject>();
@@ -271,8 +351,11 @@ export function foldTeamBoard(
     if (entry.type === "task") {
       const assignee = entry.to && entry.to !== "all" && entry.to !== "everyone" ? entry.to : null;
       const status = assignee === null ? "open" : "assigned";
+      const fields = parseIssueText(text);
+      const project =
+        fields.project || (citedIssue(fields.title, (id) => issues.get(id))?.project ?? "");
       record(
-        { id: entry.id, ...parseIssueText(text), reporter: actor, assignee, status },
+        { id: entry.id, ...fields, project, reporter: actor, assignee, status, asked: null },
         "create",
         "",
       );
@@ -287,14 +370,22 @@ export function foldTeamBoard(
     switch (entry.type) {
       case "claim": {
         const resumes = issue.status === "blocked" && issue.assignee === actor;
-        record({ ...issue, assignee: actor, status: "inProgress" }, resumes ? "unblock" : "claim");
+        record(
+          { ...issue, assignee: actor, status: "inProgress", asked: null },
+          resumes ? "unblock" : "claim",
+        );
         break;
       }
       case "progress":
         if (issue.status === "inProgress" && text.startsWith(NEEDS_CHECK)) {
-          record({ ...issue, status: "review" }, "submit", text.slice(NEEDS_CHECK.length).trim());
+          const note = text.slice(NEEDS_CHECK.length).trim();
+          record({ ...issue, status: "review", asked: askedIn(note, issue, true) }, "submit", note);
         } else if (issue.status === "review" && text.startsWith(SENT_BACK)) {
-          record({ ...issue, status: "inProgress" }, "fail", text.slice(SENT_BACK.length).trim());
+          record(
+            { ...issue, status: "inProgress", asked: null },
+            "fail",
+            text.slice(SENT_BACK.length).trim(),
+          );
         } else if (text.startsWith(WORKS_IN)) {
           const workIn = text.slice(WORKS_IN.length).trim();
           record({ ...issue, workIn }, "progress", workIn && `Working in ${workIn}`);
@@ -302,26 +393,40 @@ export function foldTeamBoard(
           const plan = text.slice(PLANNED.length).trim();
           record({ ...issue, ...parsePlan(plan) }, "progress", plan);
         } else {
-          record(issue, "progress");
+          const waiting = issue.asked === entry.by ? null : issue.asked;
+          const asked = issue.status === "done" ? null : askedIn(text, issue, false);
+          record(
+            { ...issue, asked: asked === entry.by ? waiting : (asked ?? waiting) },
+            "progress",
+          );
         }
         break;
       case "blocked":
-        record({ ...issue, status: "blocked" }, "block");
+        record({ ...issue, status: "blocked", asked: askedIn(text, issue, true) }, "block");
         break;
       case "release":
         record(
-          { ...issue, assignee: null, status: "open" },
+          { ...issue, assignee: null, status: "open", asked: null },
           issue.status === "done" ? "reopen" : "release",
         );
         break;
       case "done":
-        record({ ...issue, status: "done" }, issue.status === "review" ? "pass" : "close");
+        record(
+          { ...issue, status: "done", asked: null },
+          issue.status === "review" ? "pass" : "close",
+        );
         break;
     }
   }
+  // A busy teammate would otherwise push the viewer's own history out.
+  const own = events.filter(({ issueId }) => {
+    const issue = issues.get(issueId)!;
+    return madeBy(issue, viewer) || issue.asked === viewer;
+  });
+  const kept = new Set([...events.slice(-MAX_EVENTS), ...own.slice(-MAX_EVENTS)]);
   return {
     issues: [...issues.values()].reverse(),
-    events: events.slice(-MAX_EVENTS).reverse(),
+    events: events.filter((event) => kept.has(event)).reverse(),
     projects: [...projects.values()].sort((a, b) => a.name.localeCompare(b.name)),
   };
 }

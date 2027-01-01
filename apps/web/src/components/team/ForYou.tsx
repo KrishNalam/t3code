@@ -3,11 +3,12 @@ import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
 import type { PersonalItem, TeamBoard, TeamBoardResult, TeamIssue } from "@t3tools/contracts/team";
+import { isOldApplication, seenKey } from "@t3tools/shared/forYou";
 import { itemsForLater } from "@t3tools/shared/personalList";
-import { findTeamProject, teamQueue, teamUser } from "@t3tools/shared/teamBoard";
+import { concernsViewer, findTeamProject, teamQueue, teamUser } from "@t3tools/shared/teamBoard";
 import { useNavigate } from "@tanstack/react-router";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { type ReactNode, useSyncExternalStore } from "react";
+import { type ReactNode, useState, useSyncExternalStore } from "react";
 
 import { cn } from "../../lib/utils";
 import { useProjects, useQuietThreadShells } from "../../state/entities";
@@ -19,9 +20,12 @@ import { serverEnvironment } from "../../state/server";
 import ChatMarkdown from "../ChatMarkdown";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { Toggle, ToggleGroup } from "../ui/toggle-group";
+import { DreamReport } from "./DreamReport";
 import { type CardContent, ForYouGrid } from "./ForYouGrid";
 import type { ForYouCardId } from "./forYouLayout";
 import { GoalsCard, LaterCard, shortDay, type Suggestion, TodayCard } from "./PersonalCards";
+import { BriefSections, isCleared, type SeenItems, SeenSections, useSeenItems } from "./SeenRows";
 import { TeamAlertSettings } from "./TeamAlertSettings";
 import { ListRow } from "./SplitView";
 import { formatEventTime, splitTitle, STATUS, StatusDot, teamProjectNames } from "./teamDisplay";
@@ -55,8 +59,24 @@ export function ForYou({
   const day = useSyncExternalStore(subscribeDay, localDay);
   const { daily, otherRuns } = useScheduledRuns();
   const briefing = result?.briefing;
-  const applications = briefing?.applications ?? [];
-  const toApply = briefing?.toApply ?? [];
+  const seen = useSeenItems(environmentId, result);
+  const applied = (briefing?.applications ?? []).map(({ date, company, role }) => ({
+    key: seenKey("applied", date + company + role),
+    label: company,
+    old: isOldApplication(date, day),
+    body: (
+      <JobLine
+        title={company}
+        detail={role}
+        trailing={<span className="text-xs text-muted-foreground">{shortDay(date)}</span>}
+      />
+    ),
+  }));
+  const jobs = (briefing?.toApply ?? []).map((job) => ({
+    ...job,
+    key: seenKey("apply", job.company + job.role),
+  }));
+  const toApply = jobs.filter((job) => !isCleared(seen, job));
 
   const showIssue = (issue: number) =>
     void navigate({ to: "/team", search: { view: "issues", issue } });
@@ -88,7 +108,9 @@ export function ForYou({
     })),
     ...toApply.map(({ company, role }) => ({ title: `Apply to ${company}`, detail: role })),
   ];
-  const free = (board?.issues ?? []).filter((issue) => issue.status === "open");
+  const free = board
+    ? board.issues.filter((issue) => issue.status === "open" && concernsViewer(issue, board))
+    : [];
   const names = [
     ...new Set([
       // Projects nobody has started have no link yet.
@@ -140,84 +162,102 @@ export function ForYou({
     free: issueCard(free, "No issues are free to claim."),
     brief: {
       badge: daily?.task.lastRunStatus === "failed" ? <Badge variant="error">Failed</Badge> : null,
-      action: daily?.threadId
-        ? {
-            label: "Open conversation",
-            onClick: () => openThread(daily.environmentId, daily.threadId!),
+      body: (
+        <DreamingCard
+          night={
+            result?.dreaming && environmentId ? (
+              <DreamReport
+                report={result.dreaming}
+                day={day}
+                seen={seen}
+                onOpenThread={(threadId) => openThread(environmentId, threadId)}
+                onOpenIssue={showIssue}
+              />
+            ) : (
+              <Hint>
+                Agents work through your ideas and to-dos overnight. Their report shows up here.
+              </Hint>
+            )
           }
-        : { label: "Schedule", onClick: openSchedule },
-      body: daily ? (
-        <div className="flex flex-col gap-3 text-sm">
-          <p className="text-xs text-muted-foreground">
-            {[
-              daily.task.lastRunAt &&
-                `Last run ${formatEventTime(Date.parse(daily.task.lastRunAt))}`,
-              daily.task.nextRunAt &&
-                `Next run ${formatEventTime(Date.parse(daily.task.nextRunAt))}`,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
-          {daily.threadId ? (
-            <Report
-              key={`${daily.completedAt}${daily.threadId}`}
-              environmentId={daily.environmentId}
-              threadId={daily.threadId}
-              task={daily.task}
-            />
-          ) : null}
-        </div>
-      ) : (
-        <Hint>Connect the machine running Daily Brief to see your latest Outbox report.</Hint>
+          brief={
+            daily?.threadId ? (
+              <Report
+                key={`${daily.completedAt}${daily.threadId}`}
+                environmentId={daily.environmentId}
+                threadId={daily.threadId}
+                task={daily.task}
+                seen={seen}
+              />
+            ) : (
+              <Hint>
+                {daily
+                  ? "It hasn't run yet."
+                  : "Connect the machine running Daily Brief to see your latest Outbox report."}
+              </Hint>
+            )
+          }
+          briefRanAt={daily?.task.lastRunAt ?? null}
+          onOpenBrief={() =>
+            daily?.threadId ? openThread(daily.environmentId, daily.threadId) : openSchedule()
+          }
+        />
       ),
     },
     apply: {
       count: toApply.length,
       body: (
-        <Rows empty="Nothing left to apply to.">
-          {toApply.map(({ company, role, link }) => (
-            <Row
-              key={company + role}
-              title={company}
-              detail={role}
-              trailing={
-                link ? (
-                  <a
-                    href={link}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-xs underline underline-offset-2"
-                    aria-label={`Open the ${company} posting`}
-                  >
-                    Open posting
-                  </a>
-                ) : null
-              }
-            />
-          ))}
-        </Rows>
+        <SeenSections
+          seen={seen}
+          empty="Nothing left to apply to."
+          sections={[
+            {
+              title: "",
+              rows: jobs.map(({ key, company, role, link }) => ({
+                key,
+                label: company,
+                body: (
+                  <JobLine
+                    title={company}
+                    detail={role}
+                    trailing={
+                      link ? (
+                        <a
+                          href={link}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-xs underline underline-offset-2"
+                          aria-label={`Open the ${company} posting`}
+                        >
+                          Open posting
+                        </a>
+                      ) : null
+                    }
+                  />
+                ),
+              })),
+            },
+          ]}
+        />
       ),
     },
     applied: {
-      count: applications.length,
+      count: applied.filter((row) => !isCleared(seen, row)).length,
       body: (
-        <Rows empty="No applications recorded.">
-          {applications.map(({ date, company, role }) => (
-            <Row
-              key={date + company + role}
-              title={company}
-              detail={role}
-              trailing={<span className="text-xs text-muted-foreground">{shortDay(date)}</span>}
-            />
-          ))}
-        </Rows>
+        <SeenSections
+          seen={seen}
+          empty="Nothing new in the last two weeks."
+          sections={[{ title: "", rows: applied }]}
+        />
       ),
     },
     hackathons: {
       body: briefing?.hackathons ? (
-        <div className="text-sm">
-          <ChatMarkdown cwd={undefined} text={briefing.hackathons} />
-        </div>
+        <BriefSections
+          kind="hackathons"
+          text={briefing.hackathons}
+          seen={seen}
+          empty="No hackathons coming up."
+        />
       ) : (
         <Hint>
           {names.filter((name) => /hackathon|hacks\b/i.test(name)).join(" · ") ||
@@ -273,7 +313,7 @@ export function ForYou({
     updates: {
       body: board ? (
         <div className="flex flex-col gap-4">
-          <TeamUpdates board={board} />
+          <TeamUpdates board={board} everyone={false} />
         </div>
       ) : null,
     },
@@ -340,14 +380,56 @@ function useScheduledRuns() {
   };
 }
 
+/** What ran overnight: the agents' work, and the Outbox brief. */
+function DreamingCard({
+  night,
+  brief,
+  briefRanAt,
+  onOpenBrief,
+}: {
+  night: ReactNode;
+  brief: ReactNode;
+  briefRanAt: string | null;
+  onOpenBrief: () => void;
+}) {
+  const [shown, setShown] = useState<"night" | "brief">("night");
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <ToggleGroup
+          aria-label="Which report"
+          value={[shown]}
+          onValueChange={([next]) => {
+            if (next === "night" || next === "brief") setShown(next);
+          }}
+        >
+          <Toggle value="night">Overnight work</Toggle>
+          <Toggle value="brief">Outbox brief</Toggle>
+        </ToggleGroup>
+        {shown === "brief" ? (
+          <span className="ms-auto flex items-center gap-1 text-xs text-muted-foreground">
+            {briefRanAt ? formatEventTime(Date.parse(briefRanAt)) : null}
+            <Button size="xs" variant="ghost-muted" onClick={onOpenBrief}>
+              {briefRanAt ? "Open conversation" : "Schedule"}
+            </Button>
+          </span>
+        ) : null}
+      </div>
+      {shown === "night" ? night : brief}
+    </div>
+  );
+}
+
 function Report({
   environmentId,
   threadId,
   task,
+  seen,
 }: {
   environmentId: EnvironmentId;
   threadId: ThreadId;
   task: ScheduledTask;
+  seen: SeenItems;
 }) {
   const query = useEnvironmentQuery(
     orchestrationEnvironment.briefingMessages({
@@ -366,7 +448,12 @@ function Report({
       (message) => message.role === "assistant" && message.runId === run.id && !message.streaming,
     );
   return report ? (
-    <ChatMarkdown text={report.text} cwd={undefined} />
+    <BriefSections
+      kind="brief"
+      text={report.text}
+      seen={seen}
+      empty="You've been through all of it."
+    />
   ) : (
     <p className="text-sm text-muted-foreground">
       {query.error ??
@@ -381,6 +468,26 @@ function Hint({ children }: { children: ReactNode }) {
 
 function Rows({ empty, children }: { empty: string; children: readonly ReactNode[] }) {
   return children.length === 0 ? <Hint>{empty}</Hint> : <ul className="-mx-2">{children}</ul>;
+}
+
+function JobLine({
+  title,
+  detail,
+  trailing,
+}: {
+  title: string;
+  detail: string;
+  trailing: ReactNode;
+}) {
+  return (
+    <div className="flex items-start gap-3">
+      <span className="min-w-0 flex-1">
+        <span className="block break-words">{title}</span>
+        <span className="block text-xs break-words text-muted-foreground">{detail}</span>
+      </span>
+      <span className="shrink-0">{trailing}</span>
+    </div>
+  );
 }
 
 function Row({

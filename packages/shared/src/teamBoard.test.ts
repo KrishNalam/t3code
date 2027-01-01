@@ -2,8 +2,10 @@ import type { TeamIssueAction } from "@t3tools/contracts/team";
 import { expect, it } from "vite-plus/test";
 
 import {
+  concernsViewer,
   foldTeamBoard,
   isRoughIdea,
+  nestTeamSteps,
   type RawBoardEvent,
   teamActionCommand,
   teamIssueActions,
@@ -23,7 +25,11 @@ const board = (viewer: string, members: string[], entries: Omit<RawBoardEvent, "
   name: "team",
   viewer,
   members,
-  ...foldTeamBoard(entries.map((entry, index) => ({ id: index + 1, ts: index, ...entry }))),
+  followed: [],
+  ...foldTeamBoard(
+    entries.map((entry, index) => ({ id: index + 1, ts: index, ...entry })),
+    { viewer, members },
+  ),
 });
 const task = {
   type: "task",
@@ -54,6 +60,7 @@ it("carries the review round trip and issue fields through Treehouse's own event
     reporter: "alex",
     assignee: "robin",
     status: "inProgress",
+    asked: null,
   });
   expect(sentBack.events[0]).toMatchObject({ kind: "fail", note: "Still silent offline" });
 
@@ -70,15 +77,43 @@ it("carries the review round trip and issue fields through Treehouse's own event
   expect(passed.issues[0]).toMatchObject({ status: "open", assignee: null });
 });
 
-it("asks someone other than the worker to check, unless they are alone", () => {
-  const submitted = [task, act("alex", "claim"), act("alex", "submit", "Done")];
-  const check = (viewer: string, members: string[]) => {
-    const view = board(viewer, members, submitted);
-    return [teamIssueActions(view.issues[0]!, view).includes("pass"), teamQueue(view).length];
+it("leaves a check to whoever added the issue, until a teammate is asked by name", () => {
+  const check = (viewer: string, note: string, members = ["alex", "robin"]) => {
+    const view = board(viewer, members, [task, act("alex", "claim"), act("alex", "submit", note)]);
+    const issue = view.issues[0]!;
+    return [
+      teamIssueActions(issue, view).includes("pass"),
+      teamQueue(view).length,
+      concernsViewer(issue, view),
+    ];
   };
-  expect(check("alex", ["alex", "robin"])).toEqual([false, 0]);
-  expect(check("robin", ["alex", "robin"])).toEqual([true, 1]);
-  expect(check("alex", ["alex"])).toEqual([true, 1]);
+  expect(check("alex", "Done, see /home/robin/atlas")).toEqual([true, 1, true]);
+  expect(check("robin", "Done, see /home/robin/atlas")).toEqual([false, 0, false]);
+  expect(check("robin", "Done. Needs Robin's choice.")).toEqual([true, 1, true]);
+  expect(check("alex", "@robin does it look right?")).toEqual([true, 0, true]);
+  expect(check("robin", "Done", ["robin", "sam"])).toEqual([true, 0, false]);
+});
+
+it("keeps a question with the teammate until they answer", () => {
+  const asked = [task, act("alex", "claim"), act("alex", "block", "@robin which color?")];
+  const queue = (viewer: string, ...more: Omit<RawBoardEvent, "id" | "ts">[]) =>
+    teamQueue(board(viewer, ["alex", "robin"], [...asked, ...more])).length;
+  expect([queue("robin"), queue("alex")]).toEqual([1, 0]);
+  const answer = act("robin", "answer", "Blue");
+  expect([queue("robin", answer), queue("alex", answer)]).toEqual([0, 1]);
+});
+
+it("files small steps under the issue and project they belong to", () => {
+  const step = (by: string, text: string) => ({ type: "task", by, text });
+  const { issues } = board(
+    "alex",
+    ["alex", "robin"],
+    [task, step("alex", "Check large files (#1)"), step("robin", "Look at #1 too")],
+  );
+  expect(issues.map(({ project }) => project)).toEqual(["Atlas", "Atlas", "Atlas"]);
+  const { main, steps } = nestTeamSteps(issues);
+  expect(main.map(({ id }) => id)).toEqual([3, 1]);
+  expect(steps.get(1)?.map(({ id }) => id)).toEqual([2]);
 });
 
 it("lets people check what their own agent did", () => {

@@ -1,5 +1,6 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
+  DreamReport,
   TeamAlertThread,
   type TeamBoard as TeamBoardData,
   TeamBoardError,
@@ -44,6 +45,7 @@ const ThreadState = Schema.fromJsonString(
     thread: Schema.Struct({ pendingRequestCount: Schema.Number, archived: Schema.Boolean }),
   }),
 );
+const decodeDreamReport = Schema.decodeEffect(Schema.fromJsonString(DreamReport));
 const decodeThreadState = Schema.decodeEffect(ThreadState);
 
 const newestEventId = (board: TeamBoardData | null) => board?.events[0]?.id ?? 0;
@@ -62,7 +64,7 @@ function teamAlertMessage(board: TeamBoardData, alerts: ReturnType<typeof teamAl
     `[Team workspace] New on the "${board.name}" board, waiting on ${board.viewer}:`,
     ...alerts.map(({ issue, event }) =>
       [
-        `- #${issue.id} "${issue.title}": ${REASONS[issue.status]} (${teamUser(event.actor)})`,
+        `- #${issue.id} "${issue.title}": ${issue.asked === board.viewer ? "a teammate asked them" : REASONS[issue.status]} (${teamUser(event.actor)})`,
         ...(event.note ? [`  Note: ${event.note}`] : []),
       ].join("\n"),
     ),
@@ -113,6 +115,13 @@ const make = Effect.gen(function* () {
       });
     return { applications, toApply, hackathons, today };
   });
+  /** The night's report, or nothing when no night has run or its file can't be read. */
+  const dreaming = note("dreaming.json").pipe(
+    Effect.flatMap((text) => (text === "" ? Effect.succeed(null) : decodeDreamReport(text))),
+    Effect.catch((error) =>
+      Effect.logWarning("dreaming report not readable", error).pipe(Effect.as(null)),
+    ),
+  );
   const savedPath = path.join(config.stateDir, "team-alerts.json");
 
   // This server, and the account's everyday T3 on the same machine.
@@ -212,9 +221,18 @@ const make = Effect.gen(function* () {
           Effect.logWarning("personal list not readable", error).pipe(Effect.as({})),
         ),
       );
+      const seen = yield* personalList.seen.pipe(
+        Effect.map((keys) => ({ seen: keys })),
+        Effect.catch((error) =>
+          Effect.logWarning("seen items not readable", error).pipe(Effect.as({})),
+        ),
+      );
+      const report = yield* dreaming;
       return {
         board,
         ...personal,
+        ...seen,
+        ...(report ? { dreaming: report } : {}),
         briefing: yield* briefing,
         alertThread: current?.thread ?? null,
         alertEnvironmentIds: [...found.keys()],

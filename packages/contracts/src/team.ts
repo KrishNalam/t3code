@@ -22,6 +22,8 @@ export const TeamIssueAction = Schema.Literals([
   "pass",
   "fail",
   "reopen",
+  /** Replies to a question from someone who is working on it. */
+  "answer",
   /** Says where the work happens. */
   "link",
   /** Gives a rough idea the project and requirements that make it an issue. */
@@ -42,6 +44,8 @@ export const TeamIssue = Schema.Struct({
   reporter: Schema.String,
   assignee: Schema.NullOr(Schema.String),
   status: TeamIssueStatus,
+  /** The teammate a hand-in, block or `@name` note is waiting for. Older servers omit it. */
+  asked: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
 });
 export type TeamIssue = typeof TeamIssue.Type;
 
@@ -95,6 +99,8 @@ export const TeamBoard = Schema.Struct({
   events: Schema.Array(TeamEvent),
   /** By name. Older servers omit them. */
   projects: Schema.Array(TeamProject).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  /** Projects whose issues the viewer wants to see and hear about, whoever works on them. */
+  followed: Schema.Array(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
 });
 export type TeamBoard = typeof TeamBoard.Type;
 
@@ -126,7 +132,44 @@ export const PersonalChangeInput = Schema.Struct({
 });
 export type PersonalChangeInput = typeof PersonalChangeInput.Type;
 
+const DreamItem = Schema.Struct({
+  key: Schema.String,
+  title: Schema.String,
+  /** `done`, `partly`, `needsYou`, `failed`, `interrupted`, `notReached` or `running`. */
+  outcome: Schema.String,
+  /** What changed, or what got in the way. */
+  summary: Schema.String,
+  /** The one thing the person should do, or empty. */
+  next: Schema.String,
+  threadId: Schema.NullOr(ThreadId),
+  issueId: Schema.NullOr(Schema.Number),
+});
+export type DreamItem = typeof DreamItem.Type;
+
+/** What the night's agents did, as their runner writes it to `briefing/dreaming.json`. */
+export const DreamReport = Schema.Struct({
+  /** The local day it ended on, as YYYY-MM-DD. */
+  night: Schema.String,
+  endedAt: Schema.NullOr(Schema.Number),
+  /** Why it stopped before everything was tried, or empty. */
+  note: Schema.String,
+  items: Schema.Array(DreamItem),
+});
+export type DreamReport = typeof DreamReport.Type;
+
+/** Marks something on For you as dealt with, or brings it back. */
+export const TeamSeenInput = Schema.Struct({
+  keys: Schema.Array(Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(100))).check(
+    Schema.isMaxLength(200),
+  ),
+  seen: Schema.Boolean,
+});
+export type TeamSeenInput = typeof TeamSeenInput.Type;
+
 export const TeamBoardResult = Schema.Struct({
+  /** Keys of what the person has dealt with. Left out when this server can't keep them. */
+  seen: Schema.optionalKey(Schema.Array(Schema.String)),
+  dreaming: Schema.optionalKey(DreamReport),
   /** Older servers omit it. */
   personal: Schema.optionalKey(PersonalList),
   briefing: Schema.optionalKey(
@@ -187,6 +230,12 @@ export type TeamProjectPublishInput = typeof TeamProjectPublishInput.Type;
 
 export const TeamProjectRemoveInput = Schema.Struct({ name: teamProjectName });
 export type TeamProjectRemoveInput = typeof TeamProjectRemoveInput.Type;
+
+export const TeamProjectFollowInput = Schema.Struct({
+  name: teamProjectName,
+  follow: Schema.Boolean,
+});
+export type TeamProjectFollowInput = typeof TeamProjectFollowInput.Type;
 
 export const TeamAlertThreadInput = Schema.Struct({ thread: Schema.NullOr(TeamAlertThread) });
 export type TeamAlertThreadInput = typeof TeamAlertThreadInput.Type;

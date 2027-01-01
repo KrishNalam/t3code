@@ -1,6 +1,6 @@
 /* oxlint-disable t3code/no-untranslated-copy -- fork-only: catalog edits would conflict with every upstream sync */
 import type { TeamBoard, TeamIssueStatus } from "@t3tools/contracts/team";
-import { teamAlerts } from "@t3tools/shared/teamBoard";
+import { followedNews, teamAlerts } from "@t3tools/shared/teamBoard";
 import { useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { useEffect, useEffectEvent } from "react";
@@ -38,18 +38,28 @@ export function useTeamAlertPopups(board: TeamBoard | null) {
     writeLocalStorageValue<number | null, number | null>(key, newest, null, SeenEventId);
     // A device that has never shown this board starts from now.
     if (seen === null || !enabled) return;
-    const alerts = teamAlerts(current).filter(({ event }) => event.id > seen);
+    const waiting = teamAlerts(current).filter(({ event }) => event.id > seen);
+    const news = followedNews(current).filter(({ event }) => event.id > seen);
+    const alerts = waiting.length > 0 ? waiting : news;
     const first = alerts[0];
     if (!first) return;
     const single = alerts.length === 1;
     const title = single
-      ? TITLES[first.issue.status]
-      : `${alerts.length} issues are waiting on you`;
+      ? waiting.length === 0
+        ? `New in ${first.issue.project}`
+        : first.issue.asked === current.viewer
+          ? "You were asked about this"
+          : TITLES[first.issue.status]
+      : waiting.length > 0
+        ? `${alerts.length} issues are waiting on you`
+        : `${alerts.length} new ideas in projects you follow`;
     const body = single ? first.issue.title : alerts.map(({ issue }) => issue.title).join("\n");
     const open = () =>
       void navigate({
         to: "/team",
-        search: { view: "you", ...(single ? { issue: first.issue.id } : {}) },
+        search: single
+          ? { view: "issues", issue: first.issue.id }
+          : { view: waiting.length > 0 ? "you" : "issues" },
       });
 
     if (

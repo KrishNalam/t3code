@@ -208,6 +208,7 @@
     "./m4a": "./src/m4a.ts",
     "./speech": "./src/speech.ts",
     "./personalList": "./src/personalList.ts",
+    "./forYou": "./src/forYou.ts",
     "./pinOrderKey": "./src/pinOrderKey.ts",
     "./usageLimitsCopy": "./src/usageLimitsCopy.ts",
     "./usageFormatCopy": "./src/usageFormatCopy.ts",
