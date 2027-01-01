@@ -455,6 +455,7 @@ import {
   TeamAlertThreadInput,
   TeamBoardError,
   TeamBoardResult,
+  TeamSeenInput,
   TeamIssueActInput,
   TeamIssueCreateInput,
   TeamProjectPublishInput,
@@ -801,6 +802,7 @@ export const WS_METHODS = {
   teamProjectFollow: "team.projectFollow",
   teamSetAlertThread: "team.setAlertThread",
   teamPersonalChange: "team.personalChange",
+  teamSetSeen: "team.setSeen",
   issuesList: "issues.list",
   issuesDetail: "issues.detail",
   issuesSummaries: "issues.summaries",
@@ -1419,6 +1421,11 @@ const WsTeamProjectFollowRpc = Rpc.make(WS_METHODS.teamProjectFollow, {
 
 const WsTeamPersonalChangeRpc = Rpc.make(WS_METHODS.teamPersonalChange, {
   payload: PersonalChangeInput,
+  error: Schema.Union([EnvironmentAuthorizationError, TeamBoardError]),
+});
+
+const WsTeamSetSeenRpc = Rpc.make(WS_METHODS.teamSetSeen, {
+  payload: TeamSeenInput,
   error: Schema.Union([EnvironmentAuthorizationError, TeamBoardError]),
 });
 
@@ -2970,6 +2977,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsTeamProjectFollowRpc,
   WsTeamSetAlertThreadRpc,
   WsTeamPersonalChangeRpc,
+  WsTeamSetSeenRpc,
   WsServerGetUsageSummaryRpc,
   WsServerRefreshUsageRatesRpc,
   WsServerGetWrappedHistoryRpc,

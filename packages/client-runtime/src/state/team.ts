@@ -53,6 +53,11 @@ export function createTeamEnvironmentAtoms<R, E>(
       tag: WS_METHODS.teamPersonalChange,
       onSettled: refresh,
     }),
+    setSeen: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:team:set-seen",
+      tag: WS_METHODS.teamSetSeen,
+      onSettled: refresh,
+    }),
     setAlertThread: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:team:set-alert-thread",
       tag: WS_METHODS.teamSetAlertThread,

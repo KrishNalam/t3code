@@ -10,7 +10,7 @@ export const FOR_YOU_CARDS = {
   todos: { title: "Later" },
   goals: { title: "Goals" },
   waiting: { title: "Waiting on you", team: true },
-  brief: { title: "Outbox brief" },
+  brief: { title: "Dreaming" },
   apply: { title: "Jobs to apply to" },
   applied: { title: "Applied" },
   agents: { title: "Your agents are working on", team: true },

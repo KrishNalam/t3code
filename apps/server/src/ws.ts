@@ -3729,6 +3729,7 @@ const layerWsRpc = (
           [WS_METHODS.teamProjectFollow]: (input) => teamBoard.followProject(input),
           [WS_METHODS.teamSetAlertThread]: ({ thread }) => teamAlerts.setThread(thread),
           [WS_METHODS.teamPersonalChange]: (input) => personalList.change(input),
+          [WS_METHODS.teamSetSeen]: (input) => personalList.setSeen(input),
           [WS_METHODS.issuesList]: (input) => issues.list(input),
           [WS_METHODS.issuesSummaries]: (input) => issues.summaries(input),
           [WS_METHODS.issuesDetail]: (input) => issues.detail(input),
