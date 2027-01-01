@@ -20,6 +20,7 @@ import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Textarea } from "../ui/textarea";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
+import { FollowProject } from "./FollowProject";
 import { DetailSection, ListRow } from "./SplitView";
 import {
   commandError,
@@ -180,6 +181,11 @@ function ProjectCard({
           </Badge>
         )}
         {project.kind ? <Badge variant="outline">{project.kind}</Badge> : null}
+        {project.private ? null : (
+          <span className="relative ms-auto">
+            <FollowProject board={board} environmentId={environmentId} project={project.name} />
+          </span>
+        )}
       </div>
       {project.about ? (
         <p className="line-clamp-3 break-words text-muted-foreground" dir="auto">

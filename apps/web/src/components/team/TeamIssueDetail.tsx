@@ -5,9 +5,11 @@ import {
   canLinkTeamIssue,
   findTeamProject,
   isRoughIdea,
+  nestTeamSteps,
   teamActionNeedsNote,
   teamIssueActions,
   teamPlanNote,
+  teamUser,
 } from "@t3tools/shared/teamBoard";
 import { useId, useState } from "react";
 
@@ -17,7 +19,7 @@ import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Textarea } from "../ui/textarea";
 import { ProjectPicker } from "./NewIdeaForm";
-import { DetailColumns, DetailSection } from "./SplitView";
+import { DetailColumns, DetailSection, ListRow } from "./SplitView";
 import {
   commandError,
   displayName,
@@ -40,8 +42,9 @@ const ACTION_LABELS: Record<TeamIssueAction, string> = {
   block: "Mark blocked",
   unblock: "Resume work",
   release: "Release",
-  pass: "Pass",
+  pass: "Approve and close",
   fail: "Send back",
+  answer: "Answer",
   reopen: "Reopen",
   link: "Save",
   plan: "Make it an issue",
@@ -51,18 +54,22 @@ const NOTE_LABELS: Partial<Record<TeamIssueAction, string>> = {
   submit: "What you did, and how to check it",
   block: "What's in the way",
   fail: "What's still wrong",
+  answer: "Your answer",
 };
 
 export function TeamIssueDetail({
   issue,
   board,
   environmentId,
+  onOpen,
 }: {
   issue: TeamIssue;
   board: TeamBoard;
   environmentId: EnvironmentId;
+  onOpen: (issue: number) => void;
 }) {
   const { heading, body } = splitTitle(issue.title);
+  const steps = nestTeamSteps(board.issues).steps.get(issue.id) ?? [];
   return (
     <article className="flex flex-col gap-5">
       <header className="flex flex-col gap-2">
@@ -101,6 +108,23 @@ export function TeamIssueDetail({
           </DetailSection>
         ) : null}
         <WorkPlace issue={issue} board={board} environmentId={environmentId} />
+        {steps.length > 0 ? (
+          <DetailSection
+            title={`Steps · ${steps.filter((step) => step.status === "done").length} of ${steps.length} done`}
+          >
+            <ul className="-mx-2">
+              {steps.map((step) => (
+                <ListRow
+                  key={step.id}
+                  wrap
+                  leading={<StatusDot issue={step} />}
+                  title={splitTitle(step.title).heading}
+                  onClick={() => onOpen(step.id)}
+                />
+              ))}
+            </ul>
+          </DetailSection>
+        ) : null}
       </DetailColumns>
     </article>
   );
@@ -138,15 +162,24 @@ function IssueActions({
     return (
       <p className="text-xs text-muted-foreground">
         {issue.status === "review"
-          ? "Someone else on the team has to check this."
+          ? `${displayName(issue.asked ?? teamUser(issue.reporter), board.viewer)} checks this one.`
           : issue.status === "done"
             ? `Only ${displayName(issue.assignee ?? "", board.viewer)} can reopen this.`
             : `${displayName(issue.assignee ?? "", board.viewer)} is on this.`}
       </p>
     );
   }
+  const worker = displayName(issue.assignee ?? "", board.viewer);
+  const teammates = board.members.filter((member) => member !== board.viewer);
   return (
     <div className="flex flex-col gap-2">
+      {actions.includes("pass") ? (
+        <p className="text-sm text-muted-foreground">
+          {`${worker} says this is finished. Approve it if it's right, or send it back with what's wrong.`}
+        </p>
+      ) : actions.includes("answer") ? (
+        <p className="text-sm text-muted-foreground">{`${worker} is waiting for your answer.`}</p>
+      ) : null}
       {noting !== null && actions.includes(noting) ? (
         <form
           className="flex max-w-prose flex-col gap-2"
@@ -163,6 +196,11 @@ function IssueActions({
             maxLength={2000}
             onChange={(event) => setNote(event.target.value)}
           />
+          {teammates.length > 0 && (noting === "submit" || noting === "block") ? (
+            <p className="text-xs text-muted-foreground">
+              {`To ask a teammate, write their name with an @, like @${teammates[0]}.`}
+            </p>
+          ) : null}
           <div className="flex gap-2">
             <Button size="sm" type="submit" disabled={saving || note.trim() === ""}>
               {ACTION_LABELS[noting]}

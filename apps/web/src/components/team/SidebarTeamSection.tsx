@@ -1,5 +1,5 @@
 /* oxlint-disable t3code/no-untranslated-copy -- fork-only: catalog edits would conflict with every upstream sync */
-import { teamQueue } from "@t3tools/shared/teamBoard";
+import { concernsViewer, nestTeamSteps, teamQueue } from "@t3tools/shared/teamBoard";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { BoxIcon, HistoryIcon, InboxIcon, LightbulbIcon } from "lucide-react";
 import * as Schema from "effect/Schema";
@@ -37,7 +37,9 @@ export function SidebarTeamSection({ hidden }: { hidden: boolean }) {
   const counts: Partial<Record<TeamView, number>> = board
     ? {
         you: teamQueue(board).length,
-        issues: board.issues.filter((issue) => issue.status !== "done").length,
+        issues: nestTeamSteps(
+          board.issues.filter((issue) => issue.status !== "done" && concernsViewer(issue, board)),
+        ).main.length,
       }
     : {};
   if (hidden) return null;

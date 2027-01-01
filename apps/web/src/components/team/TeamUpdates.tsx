@@ -1,5 +1,6 @@
 /* oxlint-disable t3code/no-untranslated-copy -- fork-only: catalog edits would conflict with every upstream sync */
 import type { TeamBoard, TeamEvent, TeamIssue, TeamProject } from "@t3tools/contracts/team";
+import { concernsViewer, isFollowed } from "@t3tools/shared/teamBoard";
 import { useNavigate } from "@tanstack/react-router";
 import { BoxIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
@@ -37,8 +38,12 @@ function dayTitle(atMs: number): string {
 }
 
 /** One entry per issue per day, newest first. */
-function updatesByDay(board: TeamBoard) {
-  const issues = new Map(board.issues.map((issue) => [issue.id, issue]));
+function updatesByDay(board: TeamBoard, everyone: boolean) {
+  const issues = new Map(
+    board.issues
+      .filter((issue) => everyone || concernsViewer(issue, board))
+      .map((issue) => [issue.id, issue]),
+  );
   const byIssue = new Map<string, Entry & { events: TeamEvent[] }>();
   for (const event of board.events) {
     const issue = issues.get(event.issueId);
@@ -51,17 +56,21 @@ function updatesByDay(board: TeamBoard) {
   const entries: Entry[] = [
     ...byIssue.values(),
     ...board.projects
-      .filter((project) => !project.private)
+      .filter(
+        (project) =>
+          !project.private &&
+          (everyone || project.owner === board.viewer || isFollowed(board, project.name)),
+      )
       .map((project) => ({ atMs: project.publishedAtMs, project })),
   ].toSorted((a, b) => b.atMs - a.atMs);
   return Map.groupBy(entries, (entry) => dayKey(entry.atMs));
 }
 
-export function TeamUpdates({ board }: { board: TeamBoard }) {
+export function TeamUpdates({ board, everyone }: { board: TeamBoard; everyone: boolean }) {
   const navigate = useNavigate();
-  const days = [...updatesByDay(board).values()];
+  const days = [...updatesByDay(board, everyone).values()];
   if (days.length === 0) {
-    return <p className="text-sm text-muted-foreground">Nothing has happened on the board yet.</p>;
+    return <p className="text-sm text-muted-foreground">Nothing new for you yet.</p>;
   }
   return (
     <div className="@container/updates flex flex-col gap-4">
@@ -81,7 +90,11 @@ export function TeamUpdates({ board }: { board: TeamBoard }) {
                       void navigate({
                         to: "/team",
                         search: isIssue
-                          ? { view: "issues", issue: entry.issue.id }
+                          ? {
+                              view: "issues",
+                              issue: entry.issue.id,
+                              ...(everyone ? { everyone } : {}),
+                            }
                           : { view: "projects", project: entry.project.name },
                       })
                     }

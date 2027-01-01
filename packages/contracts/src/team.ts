@@ -22,6 +22,8 @@ export const TeamIssueAction = Schema.Literals([
   "pass",
   "fail",
   "reopen",
+  /** Replies to a question from someone who is working on it. */
+  "answer",
   /** Says where the work happens. */
   "link",
   /** Gives a rough idea the project and requirements that make it an issue. */
@@ -42,6 +44,8 @@ export const TeamIssue = Schema.Struct({
   reporter: Schema.String,
   assignee: Schema.NullOr(Schema.String),
   status: TeamIssueStatus,
+  /** The teammate a hand-in, block or `@name` note is waiting for. Older servers omit it. */
+  asked: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
 });
 export type TeamIssue = typeof TeamIssue.Type;
 
@@ -95,6 +99,8 @@ export const TeamBoard = Schema.Struct({
   events: Schema.Array(TeamEvent),
   /** By name. Older servers omit them. */
   projects: Schema.Array(TeamProject).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  /** Projects whose issues the viewer wants to see and hear about, whoever works on them. */
+  followed: Schema.Array(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
 });
 export type TeamBoard = typeof TeamBoard.Type;
 
@@ -187,6 +193,12 @@ export type TeamProjectPublishInput = typeof TeamProjectPublishInput.Type;
 
 export const TeamProjectRemoveInput = Schema.Struct({ name: teamProjectName });
 export type TeamProjectRemoveInput = typeof TeamProjectRemoveInput.Type;
+
+export const TeamProjectFollowInput = Schema.Struct({
+  name: teamProjectName,
+  follow: Schema.Boolean,
+});
+export type TeamProjectFollowInput = typeof TeamProjectFollowInput.Type;
 
 export const TeamAlertThreadInput = Schema.Struct({ thread: Schema.NullOr(TeamAlertThread) });
 export type TeamAlertThreadInput = typeof TeamAlertThreadInput.Type;
