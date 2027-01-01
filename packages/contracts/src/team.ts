@@ -83,18 +83,25 @@ export const TeamProject = Schema.Struct({
   publishedAtMs: Schema.Number,
   /** Kept on the viewer's own server, never on the board teammates can read. */
   private: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** The team it is shared with. Empty when private, or from an older server. */
+  team: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
 });
 export type TeamProject = typeof TeamProject.Type;
 
 export const TeamBoard = Schema.Struct({
+  /** The team whose issues these are. Projects can come from the viewer's other teams too. */
   name: Schema.String,
   viewer: Schema.String,
   members: Schema.Array(Schema.String),
   /** Newest first, like `events`. */
   issues: Schema.Array(TeamIssue),
   events: Schema.Array(TeamEvent),
-  /** By name. Older servers omit them. */
+  /** This team's, then other teams', then private ones, each by name. Older servers omit them. */
   projects: Schema.Array(TeamProject).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  /** Every team the viewer is on, this one first. Older servers omit them. */
+  teams: Schema.Array(
+    Schema.Struct({ name: Schema.String, members: Schema.Array(Schema.String) }),
+  ).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
 });
 export type TeamBoard = typeof TeamBoard.Type;
 
@@ -182,10 +189,16 @@ export const TeamProjectPublishInput = Schema.Struct({
   setup: Schema.String.check(Schema.isMaxLength(2_000)),
   /** Left out: stays as it is, and a new project is public. */
   private: Schema.optional(Schema.Boolean),
+  /** Moves a shared project to this team. Left out: stays where it is, or the board's own team. */
+  team: Schema.optional(Schema.String),
 });
 export type TeamProjectPublishInput = typeof TeamProjectPublishInput.Type;
 
-export const TeamProjectRemoveInput = Schema.Struct({ name: teamProjectName });
+export const TeamProjectRemoveInput = Schema.Struct({
+  name: teamProjectName,
+  /** Left out: removed everywhere the viewer added it. */
+  team: Schema.optional(Schema.String),
+});
 export type TeamProjectRemoveInput = typeof TeamProjectRemoveInput.Type;
 
 export const TeamAlertThreadInput = Schema.Struct({ thread: Schema.NullOr(TeamAlertThread) });

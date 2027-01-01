@@ -23,6 +23,7 @@ const board = (viewer: string, members: string[], entries: Omit<RawBoardEvent, "
   name: "team",
   viewer,
   members,
+  teams: [{ name: "team", members }],
   ...foldTeamBoard(entries.map((entry, index) => ({ id: index + 1, ts: index, ...entry }))),
 });
 const task = {
@@ -123,6 +124,7 @@ it("lists the owner's newest version of a project, whatever others post about it
       setup: "Install it.\nLink: not a field here",
       publishedAtMs: 1000,
       private: false,
+      team: "",
     },
   ]);
   expect(board("alex", ["alex"], [...entries, remove("alex")]).projects).toEqual([]);

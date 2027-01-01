@@ -1,5 +1,6 @@
 /* oxlint-disable t3code/no-untranslated-copy -- fork-only: catalog edits would conflict with every upstream sync */
 import type { TeamBoard, TeamEvent, TeamIssue, TeamProject } from "@t3tools/contracts/team";
+import { isOnBoard } from "@t3tools/shared/teamBoard";
 import { useNavigate } from "@tanstack/react-router";
 import { BoxIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
@@ -51,7 +52,7 @@ function updatesByDay(board: TeamBoard) {
   const entries: Entry[] = [
     ...byIssue.values(),
     ...board.projects
-      .filter((project) => !project.private)
+      .filter((project) => isOnBoard(project, board))
       .map((project) => ({ atMs: project.publishedAtMs, project })),
   ].toSorted((a, b) => b.atMs - a.atMs);
   return Map.groupBy(entries, (entry) => dayKey(entry.atMs));

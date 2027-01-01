@@ -182,6 +182,10 @@ export function findTeamProject(
   return projects.find((project) => projectKey(project.name) === projectKey(name));
 }
 
+/** Whether the people who read the board's issues can also see this project. */
+export const isOnBoard = (project: TeamProject, { name }: Pick<TeamBoard, "name">) =>
+  !project.private && (project.team === "" || project.team === name);
+
 /** Nothing to open means it isn't started; only a stable version can be set up by others. */
 export function teamProjectStage({
   link,
@@ -224,6 +228,7 @@ function foldTeamProject(projects: Map<string, TeamProject>, { by, ts, text = ""
       owner: by,
       publishedAtMs: ts * 1000,
       private: false,
+      team: "",
     });
   }
 }

@@ -3,6 +3,7 @@ import type { TeamBoard, TeamIssue, TeamIssueStatus } from "@t3tools/contracts/t
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   findTeamProject,
+  isOnBoard,
   isRoughIdea,
   type teamProjectStage,
   teamUser,
@@ -91,7 +92,7 @@ export function commandError(result: Parameters<typeof squashAtomCommandFailure>
 export function teamProjectNames(board: TeamBoard): readonly string[] {
   const names = new Map<string, string>();
   for (const project of board.projects) {
-    if (!project.private) names.set(project.name.toLowerCase(), project.name);
+    if (isOnBoard(project, board)) names.set(project.name.toLowerCase(), project.name);
   }
   for (const { project } of board.issues) {
     if (project && !names.has(project.toLowerCase())) names.set(project.toLowerCase(), project);
