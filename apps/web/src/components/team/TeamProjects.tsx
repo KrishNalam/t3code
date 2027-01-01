@@ -36,14 +36,13 @@ import { useTeamChat } from "./useTeamChat";
 
 const KINDS = ["App", "Browser add-on", "Scheduled agent", "Tool", "Other"];
 
-type Audience = "personal" | "workspace";
-const AUDIENCE_NAMES: Record<Audience, string> = { personal: "Personal", workspace: "Workspace" };
-const other = (audience: Audience): Audience =>
-  audience === "personal" ? "workspace" : "personal";
+type Audience = "personal" | "team";
+const AUDIENCE_NAMES: Record<Audience, string> = { personal: "Personal", team: "Team" };
+const other = (audience: Audience): Audience => (audience === "personal" ? "team" : "personal");
 
 const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
-const audienceOf = (project: TeamProject): Audience => (project.private ? "personal" : "workspace");
+const audienceOf = (project: TeamProject): Audience => (project.private ? "personal" : "team");
 
 function audienceText(board: TeamBoard, audience: Audience): string {
   const others = board.members.filter((member) => member !== board.viewer);
@@ -52,7 +51,7 @@ function audienceText(board: TeamBoard, audience: Audience): string {
     : `You and ${new Intl.ListFormat("en").format(others)}`;
 }
 
-/** Switches one of the viewer's own projects between personal and the workspace in one click. */
+/** Switches one of the viewer's own projects between personal and the team in one click. */
 function MoveProject({
   project,
   board,
@@ -141,13 +140,13 @@ export function TeamProjects({
           aria-label="Whose projects"
           value={[audience]}
           onValueChange={([next]) => {
-            if (next !== "personal" && next !== "workspace") return;
+            if (next !== "personal" && next !== "team") return;
             setPreferred(next);
             if (chosen) show(null);
           }}
         >
           <Toggle value="personal">{`Personal · ${seenBy("personal").length}`}</Toggle>
-          <Toggle value="workspace">{`Workspace · ${seenBy("workspace").length}`}</Toggle>
+          <Toggle value="team">{`Team · ${seenBy("team").length}`}</Toggle>
         </ToggleGroup>
         <p className="text-sm text-muted-foreground">
           {`Who can see these: ${audienceText(board, audience)}`}
@@ -485,7 +484,7 @@ export function PublishProjectForm({
               <SelectValue>{audienceOption(audience)}</SelectValue>
             </SelectTrigger>
             <SelectPopup>
-              {(["personal", "workspace"] as const).map((option) => (
+              {(["personal", "team"] as const).map((option) => (
                 <SelectItem key={option} value={option}>
                   {audienceOption(option)}
                 </SelectItem>
