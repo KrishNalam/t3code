@@ -64,6 +64,7 @@ it("carries the review round trip and issue fields through Treehouse's own event
     status: "inProgress",
     asked: null,
     parked: false,
+    movedBy: sentBack.events[0]!.id,
   });
   expect(sentBack.events[0]).toMatchObject({ kind: "fail", note: "Still silent offline" });
 
@@ -229,4 +230,14 @@ it("knows which issues Dreaming passes over", () => {
     false,
   ]);
   expect(canOrderTeamIssue(issue(), { viewer: "robin" })).toBe(false);
+});
+
+it("says an issue moved when it changes state or somebody is asked, not for a note", () => {
+  const note = (text: string) => ({ type: "progress" as const, by: "robin", task: 1, text });
+  const moved = (...events: readonly ReturnType<typeof act>[]) =>
+    board("alex", ["alex", "robin"], [task, act("robin", "claim"), ...events]).issues[0]!.movedBy;
+  const claimed = moved();
+  expect(moved(note("Halfway"))).toBe(claimed);
+  expect(moved(note("@alex which color?"))).toBeGreaterThan(claimed);
+  expect(moved(act("robin", "submit", "Ready"))).toBeGreaterThan(claimed);
 });

@@ -427,7 +427,7 @@ export function foldTeamBoard(
     const actor = entry.as ? `${entry.by}/${entry.as}` : entry.by;
     const text = entry.text ?? "";
     const record = (issue: TeamIssue, kind: TeamEvent["kind"], note = text) => {
-      issues.set(issue.id, issue);
+      issues.set(issue.id, kind === "progress" ? issue : { ...issue, movedBy: entry.id });
       events.push({ id: entry.id, issueId: issue.id, actor, kind, note, atMs: entry.ts * 1000 });
     };
     if (entry.type === "task") {
@@ -446,6 +446,7 @@ export function foldTeamBoard(
           status,
           asked: null,
           parked: false,
+          movedBy: entry.id,
         },
         "create",
         "",
@@ -489,7 +490,9 @@ export function foldTeamBoard(
           const waiting = issue.asked === entry.by ? null : issue.asked;
           const asked = issue.status === "done" ? null : askedIn(text, issue, false);
           record(
-            { ...issue, asked: asked === entry.by ? waiting : (asked ?? waiting) },
+            asked === null || asked === entry.by
+              ? { ...issue, asked: waiting }
+              : { ...issue, asked, movedBy: entry.id },
             "progress",
           );
         }
