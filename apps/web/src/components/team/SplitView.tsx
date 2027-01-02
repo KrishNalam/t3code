@@ -119,6 +119,7 @@ export function ListRow({
   selected = false,
   wrap = false,
   onClick,
+  action,
 }: {
   leading?: ReactNode;
   title: string;
@@ -127,15 +128,17 @@ export function ListRow({
   /** Gives a long title a second line. */
   wrap?: boolean;
   onClick: () => void;
+  /** A button of its own, after the row. */
+  action?: ReactNode;
 }) {
   return (
-    <li>
+    <li className="flex items-center gap-1">
       <button
         type="button"
         aria-current={selected ? "true" : undefined}
         onClick={onClick}
         className={cn(
-          "flex min-h-8 w-full cursor-pointer items-center gap-2.5 rounded-md px-2 py-1 text-left text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          "flex min-h-8 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-md px-2 py-1 text-left text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
           selected ? "bg-accent" : "hover:bg-accent/50",
         )}
       >
@@ -148,6 +151,7 @@ export function ListRow({
         </span>
         {trailing}
       </button>
+      {action}
     </li>
   );
 }

@@ -192,6 +192,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.teamProjectPublish]: "team",
   [WS_METHODS.teamProjectRemove]: "team",
   [WS_METHODS.teamProjectFollow]: "team",
+  [WS_METHODS.teamNightOrderSet]: "team",
   [WS_METHODS.teamSetAlertThread]: "team",
   [WS_METHODS.teamPersonalChange]: "team",
   [WS_METHODS.teamSetSeen]: "team",

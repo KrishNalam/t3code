@@ -19,6 +19,7 @@ import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Textarea } from "../ui/textarea";
 import { ProjectPicker } from "./NewIdeaForm";
+import { nightPlace } from "./NightOrder";
 import { DetailColumns, DetailSection, ListRow } from "./SplitView";
 import {
   commandError,
@@ -70,6 +71,7 @@ export function TeamIssueDetail({
 }) {
   const { heading, body } = splitTitle(issue.title);
   const steps = nestTeamSteps(board.issues).steps.get(issue.id) ?? [];
+  const night = nightPlace(issue, board);
   return (
     <article className="flex flex-col gap-5">
       <header className="flex flex-col gap-2">
@@ -77,6 +79,12 @@ export function TeamIssueDetail({
           <StatusDot issue={issue} />
           {`${isRoughIdea(issue) ? "Rough idea" : STATUS[issue.status].label} · #${issue.id} · ${issue.assignee === null ? "Free to claim" : displayName(issue.assignee, board.viewer)}`}
           <ProjectTag name={projectLabel(board, issue.project)} />
+          {issue.parked ? <span>Parked: Dreaming leaves it alone</span> : null}
+          {night ? (
+            <span>
+              {`Number ${night.place} in your night order${night.beforeChecks ? ", before the nightly checks" : ""}`}
+            </span>
+          ) : null}
         </p>
         <h2 className="text-lg font-semibold tracking-tight text-balance break-words" dir="auto">
           {heading}

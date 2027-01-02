@@ -40,6 +40,8 @@ export const TeamIssue = Schema.Struct({
   project: Schema.String,
   /** A branch, folder or link. Older servers omit it. */
   workIn: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  /** Night agents leave it alone until someone picks it up or unparks it. Older servers omit it. */
+  parked: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** People and agents are `user` or `user/agent`. */
   reporter: Schema.String,
   assignee: Schema.NullOr(Schema.String),
@@ -90,6 +92,13 @@ export const TeamProject = Schema.Struct({
 });
 export type TeamProject = typeof TeamProject.Type;
 
+/** Issue numbers, first to last, on either side of the night's checks of finished work. */
+export const TeamNightOrder = Schema.Struct({
+  beforeChecks: Schema.Array(Schema.Number),
+  afterChecks: Schema.Array(Schema.Number),
+});
+export type TeamNightOrder = typeof TeamNightOrder.Type;
+
 export const TeamBoard = Schema.Struct({
   name: Schema.String,
   viewer: Schema.String,
@@ -101,6 +110,8 @@ export const TeamBoard = Schema.Struct({
   projects: Schema.Array(TeamProject).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   /** Projects whose issues the viewer wants to see and hear about, whoever works on them. */
   followed: Schema.Array(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  /** The order Dreaming works through the viewer's issues. Older servers omit it and can't change it. */
+  nightOrder: Schema.optionalKey(TeamNightOrder),
 });
 export type TeamBoard = typeof TeamBoard.Type;
 

@@ -4,6 +4,7 @@ import {
   type TeamBoard as TeamBoardData,
   type TeamIssueActInput,
   type TeamIssueCreateInput,
+  type TeamNightOrder,
   type TeamProjectPublishInput,
   type TeamProjectFollowInput,
   type TeamProjectRemoveInput,
@@ -20,8 +21,10 @@ import {
   teamActionNeedsNote,
   teamIssueActions,
   teamIssueText,
+  teamNightOrderText,
   teamProjectRemovalText,
   teamProjectText,
+  teamUser,
 } from "@t3tools/shared/teamBoard";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -54,6 +57,8 @@ export class TeamBoard extends Context.Service<
     ) => Effect.Effect<void, TeamBoardError>;
     readonly removeProject: (input: TeamProjectRemoveInput) => Effect.Effect<void, TeamBoardError>;
     readonly followProject: (input: TeamProjectFollowInput) => Effect.Effect<void, TeamBoardError>;
+    /** Replaces the order Dreaming works through the viewer's issues. */
+    readonly setNightOrder: (input: TeamNightOrder) => Effect.Effect<void, TeamBoardError>;
   }
 >()("t3/team/TeamBoard") {}
 
@@ -215,6 +220,20 @@ const make = Effect.gen(function* () {
     yield* box(["--team", board.name, command, String(issue.id), ...textArgs]);
   });
 
+  const setNightOrder = Effect.fn("TeamBoard.setNightOrder")(function* (input: TeamNightOrder) {
+    const board = yield* requireShared;
+    const ids = [...input.beforeChecks, ...input.afterChecks];
+    const mine = new Set(
+      board.issues
+        .filter(({ reporter }) => teamUser(reporter) === board.viewer)
+        .map(({ id }) => id),
+    );
+    if (new Set(ids).size < ids.length || !ids.every((id) => mine.has(id))) {
+      return yield* new TeamBoardError({ reason: "refused" });
+    }
+    yield* box(["--team", board.name, "post", "--", teamNightOrderText(input)]);
+  });
+
   const savePrivate = (projects: readonly TeamProject[]) =>
     encodePrivateProjects(projects).pipe(
       Effect.flatMap((contents) => writeFileStringAtomically({ filePath: privatePath, contents })),
@@ -274,7 +293,15 @@ const make = Effect.gen(function* () {
     );
   }, projectChanges.withPermits(1));
 
-  return TeamBoard.of({ read, create, act, publishProject, removeProject, followProject });
+  return TeamBoard.of({
+    read,
+    create,
+    act,
+    publishProject,
+    removeProject,
+    followProject,
+    setNightOrder,
+  });
 });
 
 export const layer = Layer.effect(TeamBoard, make).pipe(Layer.provide(ProcessRunner.layer));

@@ -48,6 +48,11 @@ export function createTeamEnvironmentAtoms<R, E>(
       tag: WS_METHODS.teamProjectFollow,
       onSettled: refresh,
     }),
+    setNightOrder: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:team:set-night-order",
+      tag: WS_METHODS.teamNightOrderSet,
+      onSettled: refresh,
+    }),
     changePersonal: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:team:change-personal",
       tag: WS_METHODS.teamPersonalChange,

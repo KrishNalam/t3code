@@ -458,6 +458,7 @@ import {
   TeamSeenInput,
   TeamIssueActInput,
   TeamIssueCreateInput,
+  TeamNightOrder,
   TeamProjectPublishInput,
   TeamProjectFollowInput,
   TeamProjectRemoveInput,
@@ -800,6 +801,7 @@ export const WS_METHODS = {
   teamProjectPublish: "team.projectPublish",
   teamProjectRemove: "team.projectRemove",
   teamProjectFollow: "team.projectFollow",
+  teamNightOrderSet: "team.nightOrderSet",
   teamSetAlertThread: "team.setAlertThread",
   teamPersonalChange: "team.personalChange",
   teamSetSeen: "team.setSeen",
@@ -1416,6 +1418,11 @@ const WsTeamProjectRemoveRpc = Rpc.make(WS_METHODS.teamProjectRemove, {
 
 const WsTeamProjectFollowRpc = Rpc.make(WS_METHODS.teamProjectFollow, {
   payload: TeamProjectFollowInput,
+  error: Schema.Union([EnvironmentAuthorizationError, TeamBoardError]),
+});
+
+const WsTeamNightOrderSetRpc = Rpc.make(WS_METHODS.teamNightOrderSet, {
+  payload: TeamNightOrder,
   error: Schema.Union([EnvironmentAuthorizationError, TeamBoardError]),
 });
 
@@ -2975,6 +2982,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsTeamProjectPublishRpc,
   WsTeamProjectRemoveRpc,
   WsTeamProjectFollowRpc,
+  WsTeamNightOrderSetRpc,
   WsTeamSetAlertThreadRpc,
   WsTeamPersonalChangeRpc,
   WsTeamSetSeenRpc,

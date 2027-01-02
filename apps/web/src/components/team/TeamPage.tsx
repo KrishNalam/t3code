@@ -9,7 +9,7 @@ import type {
 } from "@t3tools/contracts/team";
 import { concernsViewer, isRoughIdea, nestTeamSteps, teamQueue } from "@t3tools/shared/teamBoard";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { LayoutGridIcon, PlusIcon } from "lucide-react";
+import { LayoutGridIcon, MoonIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 
 import { isElectron } from "~/env";
@@ -21,10 +21,12 @@ import { Dialog, DialogPopup } from "../ui/dialog";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SidebarInset } from "../ui/sidebar";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { FollowProject } from "./FollowProject";
 import { ForYou } from "./ForYou";
 import { NewIdeaForm } from "./NewIdeaForm";
+import { NightOrder, type NightOrderDraft, nightPlace } from "./NightOrder";
 import { ListGroup, ListRow, SplitView } from "./SplitView";
 import {
   NO_PROJECT,
@@ -52,6 +54,7 @@ const ISSUE_FILTERS = [
   { value: "issues", label: "Issues" },
   { value: "rough", label: "Rough ideas" },
   { value: "done", label: "Done" },
+  { value: "order", label: "Night order" },
 ] as const;
 type IssueFilter = (typeof ISSUE_FILTERS)[number]["value"];
 
@@ -60,6 +63,7 @@ const FILTERS: Record<IssueFilter, (issue: TeamIssue) => boolean> = {
   issues: (issue) => issue.status !== "done" && !isRoughIdea(issue),
   rough: isRoughIdea,
   done: (issue) => issue.status === "done",
+  order: (issue) => issue.status !== "done",
 };
 
 /** From most to least in need of someone. */
@@ -232,14 +236,17 @@ function BoardView({
 /** Whose issues a page shows. The choice is in the address, so links and Back keep it. */
 function ScopeSwitch({
   everyone,
+  disabled = false,
   onChange,
 }: {
   everyone: boolean;
+  disabled?: boolean;
   onChange: (everyone: boolean) => void;
 }) {
   return (
     <ToggleGroup
       aria-label="Whose"
+      disabled={disabled}
       value={[everyone ? "everyone" : "me"]}
       onValueChange={([next]) => next && onChange(next === "everyone")}
     >
@@ -255,6 +262,8 @@ function Ideas({ board, environmentId }: { board: TeamBoard; environmentId: Envi
   const project = search.project ?? ALL_PROJECTS;
   const everyone = search.everyone === true;
   const [filter, setFilter] = useState<IssueFilter>("active");
+  const ordering = filter === "order";
+  const [orderDraft, setOrderDraft] = useState<NightOrderDraft>(null);
   /** Projects the person opened or closed, against how the page starts out. */
   const [toggled, setToggled] = useState<readonly string[]>([]);
   const show = (next: { issue?: number | null; project?: string; everyone?: boolean }) => {
@@ -299,13 +308,15 @@ function Ideas({ board, environmentId }: { board: TeamBoard; environmentId: Envi
   // Everyone's issues are too many to scroll past, so only the projects show at first.
   const startsOpen = !everyone || project !== ALL_PROJECTS || groups.length === 1;
   const isExpanded = (name: string) => startsOpen !== toggled.includes(name);
-  const selected = chosen ?? groups.find(({ name }) => isExpanded(name))?.issues[0];
+  const selected =
+    chosen ?? (ordering ? undefined : groups.find(({ name }) => isExpanded(name))?.issues[0]);
   return (
     <SplitView
       toolbar={
         <>
           <ScopeSwitch
-            everyone={everyone}
+            everyone={everyone && !ordering}
+            disabled={ordering}
             onChange={(next) => {
               setToggled([]);
               show({ everyone: next });
@@ -321,13 +332,16 @@ function Ideas({ board, environmentId }: { board: TeamBoard; environmentId: Envi
               if (chosen) show({});
             }}
           >
-            {ISSUE_FILTERS.map((option) => (
+            {ISSUE_FILTERS.filter(
+              ({ value }) => value !== "order" || board.nightOrder !== undefined,
+            ).map((option) => (
               <Toggle key={option.value} value={option.value}>
                 {option.label}
               </Toggle>
             ))}
           </ToggleGroup>
           <Select
+            disabled={ordering}
             value={project}
             onValueChange={(next) => {
               setToggled([]);
@@ -350,59 +364,71 @@ function Ideas({ board, environmentId }: { board: TeamBoard; environmentId: Envi
         </>
       }
       list={
-        <>
-          {groups.length === 0 ? (
-            <p className="px-2 py-3 text-sm text-muted-foreground">
-              {everyone ? "Nothing here." : "Nothing here that involves you."}
-            </p>
-          ) : (
-            groups.map(({ name, issues }) => (
-              <ListGroup
-                key={name}
-                title={name || NO_PROJECT}
-                count={issues.length}
-                expanded={isExpanded(name)}
-                onToggle={() =>
-                  setToggled(
-                    toggled.includes(name)
-                      ? toggled.filter((other) => other !== name)
-                      : [...toggled, name],
-                  )
-                }
-                action={
-                  name ? (
-                    <FollowProject board={board} environmentId={environmentId} project={name} />
-                  ) : null
-                }
-              >
-                {issues.map((issue) => (
-                  <ListRow
-                    key={issue.id}
-                    leading={<StatusDot issue={issue} />}
-                    title={splitTitle(issue.title).heading}
-                    trailing={
-                      <RowNote
-                        issue={issue}
-                        waiting={waiting.has(issue)}
-                        steps={steps.get(issue.id)?.length ?? 0}
-                      />
-                    }
-                    selected={issue === selected}
-                    onClick={() => show({ issue: issue.id })}
-                  />
-                ))}
-              </ListGroup>
-            ))
-          )}
-          {!everyone && hidden > 0 ? (
-            <div className="flex flex-wrap items-center gap-2 px-2 pt-4 text-xs text-muted-foreground">
-              <span>{`${hidden} more from teammates`}</span>
-              <Button size="xs" variant="ghost" onClick={() => show({ everyone: true })}>
-                Show everyone's
-              </Button>
-            </div>
-          ) : null}
-        </>
+        ordering ? (
+          <NightOrder
+            board={board}
+            environmentId={environmentId}
+            draft={orderDraft}
+            onDraft={setOrderDraft}
+            selected={chosen}
+            onOpen={(issue) => show({ issue })}
+          />
+        ) : (
+          <>
+            {groups.length === 0 ? (
+              <p className="px-2 py-3 text-sm text-muted-foreground">
+                {everyone ? "Nothing here." : "Nothing here that involves you."}
+              </p>
+            ) : (
+              groups.map(({ name, issues }) => (
+                <ListGroup
+                  key={name}
+                  title={name || NO_PROJECT}
+                  count={issues.length}
+                  expanded={isExpanded(name)}
+                  onToggle={() =>
+                    setToggled(
+                      toggled.includes(name)
+                        ? toggled.filter((other) => other !== name)
+                        : [...toggled, name],
+                    )
+                  }
+                  action={
+                    name ? (
+                      <FollowProject board={board} environmentId={environmentId} project={name} />
+                    ) : null
+                  }
+                >
+                  {issues.map((issue) => (
+                    <ListRow
+                      key={issue.id}
+                      leading={<StatusDot issue={issue} />}
+                      title={splitTitle(issue.title).heading}
+                      trailing={
+                        <RowNote
+                          issue={issue}
+                          place={nightPlace(issue, board)?.place}
+                          waiting={waiting.has(issue)}
+                          steps={steps.get(issue.id)?.length ?? 0}
+                        />
+                      }
+                      selected={issue === selected}
+                      onClick={() => show({ issue: issue.id })}
+                    />
+                  ))}
+                </ListGroup>
+              ))
+            )}
+            {!everyone && hidden > 0 ? (
+              <div className="flex flex-wrap items-center gap-2 px-2 pt-4 text-xs text-muted-foreground">
+                <span>{`${hidden} more from teammates`}</span>
+                <Button size="xs" variant="ghost" onClick={() => show({ everyone: true })}>
+                  Show everyone's
+                </Button>
+              </div>
+            ) : null}
+          </>
+        )
       }
       detail={
         selected ? (
@@ -421,9 +447,37 @@ function Ideas({ board, environmentId }: { board: TeamBoard; environmentId: Envi
   );
 }
 
-function RowNote({ issue, waiting, steps }: { issue: TeamIssue; waiting: boolean; steps: number }) {
+function RowNote({
+  issue,
+  place,
+  waiting,
+  steps,
+}: {
+  issue: TeamIssue;
+  /** In the viewer's night order. */
+  place: number | undefined;
+  waiting: boolean;
+  steps: number;
+}) {
   return (
     <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+      {place === undefined ? null : (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <span
+                role="img"
+                aria-label={`Number ${place} in your night order`}
+                className="flex items-center gap-0.5 tabular-nums"
+              />
+            }
+          >
+            <MoonIcon aria-hidden className="size-3" />
+            {place}
+          </TooltipTrigger>
+          <TooltipPopup>{`Number ${place} in your night order`}</TooltipPopup>
+        </Tooltip>
+      )}
       {steps > 0 ? `${steps} ${steps === 1 ? "step" : "steps"}` : null}
       {waiting ? (
         <Badge variant="warning">Waiting on you</Badge>

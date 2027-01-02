@@ -2,6 +2,7 @@ import type { TeamIssueAction } from "@t3tools/contracts/team";
 import { expect, it } from "vite-plus/test";
 
 import {
+  canOrderTeamIssue,
   concernsViewer,
   foldTeamBoard,
   isRoughIdea,
@@ -10,6 +11,7 @@ import {
   teamActionCommand,
   teamIssueActions,
   teamIssueText,
+  teamNightOrderText,
   teamPlanNote,
   teamProjectRemovalText,
   teamProjectStage,
@@ -61,6 +63,7 @@ it("carries the review round trip and issue fields through Treehouse's own event
     assignee: "robin",
     status: "inProgress",
     asked: null,
+    parked: false,
   });
   expect(sentBack.events[0]).toMatchObject({ kind: "fail", note: "Still silent offline" });
 
@@ -189,4 +192,41 @@ it("makes a rough idea an issue once, and never rewrites what someone is working
     status: "open",
   });
   expect(isRoughIdea(planned)).toBe(false);
+});
+
+it("keeps each person's newest night order, with what comes before the checks", () => {
+  const order = (...texts: string[]) =>
+    board(
+      "alex",
+      ["alex", "robin"],
+      [
+        { type: "msg", by: "robin", text: "[order] #9" },
+        ...texts.map((text) => ({ type: "msg", by: "alex", text })),
+        { type: "msg", by: "alex", text: "about the [order] #8" },
+      ],
+    ).nightOrder;
+  const both = { beforeChecks: [5], afterChecks: [12, 3] };
+  expect(teamNightOrderText(both)).toBe("[order] #5, nightly checks, #12, #3");
+  expect(order("[order] #1", teamNightOrderText(both))).toEqual(both);
+  expect(order("[order] #5, #2, #5")).toEqual({ beforeChecks: [], afterChecks: [5, 2] });
+  const none = { beforeChecks: [], afterChecks: [] };
+  expect(order()).toEqual(none);
+  expect(order("[order] #1", teamNightOrderText(none))).toEqual(none);
+});
+
+it("knows which issues Dreaming passes over", () => {
+  const issue = (...more: Omit<RawBoardEvent, "id" | "ts">[]) =>
+    board("alex", ["alex", "robin"], [task, ...more]).issues[0]!;
+  const parked = act("alex", "answer", "Parked: later");
+  expect(issue(parked, act("alex", "answer", "a note")).parked).toBe(true);
+  expect(issue(parked, act("alex", "answer", "Unparked")).parked).toBe(false);
+  expect(issue(parked, act("robin", "claim")).parked).toBe(false);
+  const mine = (...more: Omit<RawBoardEvent, "id" | "ts">[]) =>
+    canOrderTeamIssue(issue(...more), { viewer: "alex" });
+  expect([mine(), mine(act("alex", "claim")), mine(act("robin", "claim"))]).toEqual([
+    true,
+    true,
+    false,
+  ]);
+  expect(canOrderTeamIssue(issue(), { viewer: "robin" })).toBe(false);
 });

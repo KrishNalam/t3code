@@ -4,6 +4,7 @@ import type {
   TeamIssue,
   TeamIssueAction,
   TeamIssueCreateInput,
+  TeamNightOrder,
   TeamProject,
   TeamProjectPublishInput,
 } from "@t3tools/contracts/team";
@@ -21,6 +22,8 @@ const WORKS_IN = "[work in]";
 const PLANNED = "[plan]";
 const PUBLISHED = "[project] ";
 const UNPUBLISHED = "[project removed] ";
+const ORDER = "[order]";
+const NIGHTLY_CHECKS = "nightly checks";
 
 /** One line of Treehouse's board.jsonl. */
 export interface RawBoardEvent {
@@ -237,6 +240,33 @@ export function teamProjectText(project: TeamProjectPublishInput): string {
 
 export const teamProjectRemovalText = (name: string) => `${UNPUBLISHED}${oneLine(name)}`;
 
+/** What `box team post` carries. Dreaming reads it the same way (`order` in its dream.py). */
+export const teamNightOrderText = ({ beforeChecks, afterChecks }: TeamNightOrder): string => {
+  const numbers = (ids: readonly number[]) => ids.map((id) => `#${id}`);
+  return beforeChecks.length + afterChecks.length === 0
+    ? ORDER
+    : `${ORDER} ${[...numbers(beforeChecks), NIGHTLY_CHECKS, ...numbers(afterChecks)].join(", ")}`;
+};
+
+function parseNightOrder(text: string): TeamNightOrder {
+  const entries = [...text.matchAll(new RegExp(`#(\\d+)|${NIGHTLY_CHECKS}`, "gi"))].map(([, id]) =>
+    id === undefined ? null : Number(id),
+  );
+  const ids = (from: number, to?: number) => entries.slice(from, to).filter((id) => id !== null);
+  const checksAt = Math.max(entries.indexOf(null), 0);
+  const beforeChecks = [...new Set(ids(0, checksAt))];
+  return {
+    beforeChecks,
+    afterChecks: [...new Set(ids(checksAt))].filter((id) => !beforeChecks.includes(id)),
+  };
+}
+
+/** Dreaming only works on issues the viewer reported and nobody else has. */
+export const canOrderTeamIssue = (issue: TeamIssue, { viewer }: Pick<TeamBoard, "viewer">) =>
+  issue.status !== "done" &&
+  teamUser(issue.reporter) === viewer &&
+  (issue.assignee === null || teamUser(issue.assignee) === viewer);
+
 const projectKey = (name: string) => name.trim().toLowerCase();
 
 export function findTeamProject(
@@ -354,6 +384,24 @@ export function teamActionCommand(
   }
 }
 
+/** As Dreaming reads it (`board` in its checker.py): parked until a note unparks it or someone takes it on. */
+function staysParked({ parked, status }: TeamIssue, { type, text = "" }: RawBoardEvent): boolean {
+  const said = text.toLowerCase().replace(/^[[ ]+/, "");
+  switch (type) {
+    case "claim":
+    case "release":
+      return false;
+    case "blocked":
+      return parked || said.startsWith("parked");
+    case "progress":
+      if (said.startsWith("parked")) return true;
+      if (said.startsWith("unparked")) return false;
+      return parked && !(text.startsWith(NEEDS_CHECK) && status !== "done");
+    default:
+      return parked;
+  }
+}
+
 /** A name inside a path, branch or address doesn't count. */
 const mentions = (text: string, name: string) =>
   text
@@ -363,7 +411,7 @@ const mentions = (text: string, name: string) =>
 export function foldTeamBoard(
   raw: readonly RawBoardEvent[],
   { viewer, members }: Pick<TeamBoard, "viewer" | "members">,
-): Pick<TeamBoard, "issues" | "events" | "projects"> {
+): Pick<TeamBoard, "issues" | "events" | "projects" | "nightOrder"> {
   /** The teammate a note is for. In a hand-in or a block, their name is enough without the @. */
   const askedIn = (note: string, { assignee }: TeamIssue, plainName: boolean) =>
     members.find(
@@ -374,6 +422,7 @@ export function foldTeamBoard(
   const issues = new Map<number, TeamIssue>();
   const events: TeamEvent[] = [];
   const projects = new Map<string, TeamProject>();
+  let nightOrder: TeamNightOrder = { beforeChecks: [], afterChecks: [] };
   for (const entry of raw) {
     const actor = entry.as ? `${entry.by}/${entry.as}` : entry.by;
     const text = entry.text ?? "";
@@ -388,7 +437,16 @@ export function foldTeamBoard(
       const project =
         fields.project || (citedIssue(fields.title, (id) => issues.get(id))?.project ?? "");
       record(
-        { id: entry.id, ...fields, project, reporter: actor, assignee, status, asked: null },
+        {
+          id: entry.id,
+          ...fields,
+          project,
+          reporter: actor,
+          assignee,
+          status,
+          asked: null,
+          parked: false,
+        },
         "create",
         "",
       );
@@ -396,10 +454,12 @@ export function foldTeamBoard(
     }
     if (entry.type === "msg") {
       foldTeamProject(projects, entry);
+      if (entry.by === viewer && text.startsWith(ORDER)) nightOrder = parseNightOrder(text);
       continue;
     }
-    const issue = issues.get(entry.task ?? -1);
-    if (!issue) continue;
+    const found = issues.get(entry.task ?? -1);
+    if (!found) continue;
+    const issue = { ...found, parked: staysParked(found, entry) };
     switch (entry.type) {
       case "claim": {
         const resumes = issue.status === "blocked" && issue.assignee === actor;
@@ -461,5 +521,6 @@ export function foldTeamBoard(
     issues: [...issues.values()].reverse(),
     events: events.filter((event) => kept.has(event)).reverse(),
     projects: [...projects.values()].sort((a, b) => a.name.localeCompare(b.name)),
+    nightOrder,
   };
 }
