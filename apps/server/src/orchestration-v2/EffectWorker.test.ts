@@ -268,6 +268,89 @@ it.effect("only the exhausted model fails fast and short account holds still exp
 );
 
 it.effect(
+  "a pooled Claude terminal scopes only its own earlier 429 retry to the refused model",
+  () =>
+    Effect.gen(function* () {
+      const launches = yield* DelegateLaunches.DelegateLaunches;
+      const instance = ProviderInstanceId.make("claude-pool");
+      const model = "pro/claude-test";
+      const startedAt = yield* DateTime.now;
+      const delay = 258 * 60_000;
+      const resetAt = DateTime.formatIso(DateTime.add(startedAt, { milliseconds: delay }));
+      const context = { model, timedRetries: new Map<string, number>() };
+      const retry = {
+        id: TurnItemId.make("pool-retry"),
+        providerThreadId,
+        startedAt,
+        updatedAt: startedAt,
+        status: "running",
+        failure: {
+          class: "usage_limit",
+          code: "api_error_429",
+          message: "Claude API rate limit.",
+          retryable: true,
+        },
+        retry: { attempt: 1, maxAttempts: 3, retryDelayMs: delay },
+      } as const;
+      const acquire = (name: string) =>
+        launches.acquire(
+          instance,
+          threadId,
+          RunAttemptId.make(name),
+          { capacity: 2, release: Effect.void },
+          name,
+        );
+      const checkout = yield* acquire("checking-out");
+      yield* launches.observe(instance, retry, context);
+      assert.isFalse(yield* checkout.valid);
+      const other = yield* acquire("all").pipe(
+        Effect.flatMap((grant) => grant.valid),
+        Effect.scoped,
+        Effect.forkScoped,
+      );
+      yield* TestClock.adjust(1);
+      assert.isUndefined(other.pollUnsafe());
+
+      // An independent retry still holds the whole account until its own deadline.
+      yield* launches.observe(
+        instance,
+        {
+          ...retry,
+          id: TurnItemId.make("account-retry"),
+          providerThreadId: ProviderThreadId.make("another-thread"),
+          retry: { ...retry.retry, retryDelayMs: 10_000 },
+        },
+        { model: "another", timedRetries: new Map() },
+      );
+      // A rounded terminal reset must not shorten the original retry for this model.
+      const rounded = DateTime.formatIso(DateTime.add(startedAt, { minutes: 257 }));
+      yield* launches.observe(
+        instance,
+        {
+          ...retry,
+          status: "failed",
+          updatedAt: yield* DateTime.now,
+          failure: { ...retry.failure, resetAt: rounded },
+        },
+        { ...context, modelCooldown: { model, resetAt: rounded } },
+      );
+      assert.deepInclude(yield* Effect.flip(acquire(model)), {
+        _tag: "DelegateQuotaExceeded",
+        resetAt,
+      });
+      yield* TestClock.adjust(9_998);
+      assert.isUndefined(other.pollUnsafe());
+      yield* TestClock.adjust(1);
+      assert.deepEqual(other.pollUnsafe(), Exit.succeed(true));
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        DelegateLaunches.layer.pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty)),
+      ),
+    ),
+);
+
+it.effect(
   "a 429 delays only that provider and retries rotate parents at the configured capacity",
   () =>
     Effect.gen(function* () {

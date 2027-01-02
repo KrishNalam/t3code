@@ -226,6 +226,7 @@ function updateLogin(account: Account, report: UsageReport) {
     // Startup candidates need a check of the current login, even if the cached login changed.
     if (account.quota?.candidateUntil === undefined) delete account.quota;
     account.modelResets.clear();
+    account.retryDelays.clear();
     if (account.pressure.phase !== "probing") account.pressure = { phase: "healthy" };
   }
   // A failed allowance probe can still confirm the email but omit the workspace.
@@ -294,6 +295,7 @@ interface Account {
   quota?: QuotaHold;
   pressure: Pressure;
   readonly modelResets: Map<string, QuotaHold>;
+  readonly retryDelays: Map<string, number>;
   readonly pending: Set<Job>;
   readonly launches: Map<
     RunAttemptId,
@@ -515,6 +517,8 @@ const make = Effect.gen(function* () {
       const account = accountFor(key);
       if (previous.quota && (!account.quota || previous.quota.reset > account.quota.reset))
         account.quota = previous.quota;
+      for (const [id, end] of previous.retryDelays)
+        account.retryDelays.set(id, Math.max(end, account.retryDelays.get(id) ?? 0));
       if (
         account.pressure.phase === "healthy" ||
         (previous.pressure.phase === "recovering" &&
@@ -531,6 +535,7 @@ const make = Effect.gen(function* () {
     const account: Account = {
       pressure: { phase: "healthy" },
       modelResets: new Map(),
+      retryDelays: new Map(),
       pending: new Set(),
       launches: new Map(),
     };
@@ -789,7 +794,11 @@ const make = Effect.gen(function* () {
           limit(account, now);
         }
       }
-      const blockedUntil = quotaDeadline(account.quota);
+      let blockedUntil = quotaDeadline(account.quota);
+      for (const [id, end] of account.retryDelays) {
+        if (end <= now) account.retryDelays.delete(id);
+        else blockedUntil = Math.max(blockedUntil, end);
+      }
       if (account.quota?.reset || account.modelResets.size) {
         for (const job of pending) {
           const reset = Math.max(account.quota?.reset ?? 0, modelReset(account, job.model));
@@ -968,6 +977,7 @@ const make = Effect.gen(function* () {
           )
             return false;
           if (launch.phase === "starting") return true;
+          if (account.retryDelays.size) return false;
           const now = yield* Clock.currentTimeMillis;
           const { pressure } = account;
           if (
@@ -1010,7 +1020,8 @@ const make = Effect.gen(function* () {
       const timing = retryAt(item, context?.rateLimited === true, context?.timedRetries);
       if (!timing) return;
       const modelCooldown = context?.modelCooldown;
-      const { at, until } = timing;
+      const { at } = timing;
+      let { until } = timing;
       const reset = modelCooldown
         ? Date.parse(modelCooldown.accountResetAt ?? "") || 0
         : timing.reset;
@@ -1058,6 +1069,19 @@ const make = Effect.gen(function* () {
         loginChanged(source.provider.auth, auth)
       )
         return yield* signal;
+      // Claude's api_retry has no scope. Keep its delay account-wide until the
+      // same attempt explicitly identifies a model-only cooldown at termination.
+      const retryId =
+        !restoring &&
+        model &&
+        item.failure.code === "api_error_429" &&
+        item.retry?.retryDelayMs != null
+          ? `${instanceId}\0${model}\0${item.id}\0${item.retry.attempt}`
+          : undefined;
+      if (retryId && !restoring && item.status === "running" && until > now) {
+        account.retryDelays.set(retryId, Math.max(until, account.retryDelays.get(retryId) ?? 0));
+        until = at;
+      }
       if (!checkQuota && !modelCooldown) {
         limit(account, now, until);
         return yield* signal;
@@ -1090,7 +1114,16 @@ const make = Effect.gen(function* () {
       };
       if (modelCooldown?.resetAt) {
         const { model, resetAt, windowId } = modelCooldown;
-        const end = Date.parse(resetAt);
+        let end = Date.parse(resetAt);
+        if (
+          retryId &&
+          model === context?.model &&
+          modelCooldown.accountResetAt === undefined &&
+          end > now
+        ) {
+          end = Math.max(end, account.retryDelays.get(retryId) ?? 0);
+          account.retryDelays.delete(retryId);
+        }
         const id = windowId ?? model;
         recordModel(id, {
           model: windowId ? { id } : model,
