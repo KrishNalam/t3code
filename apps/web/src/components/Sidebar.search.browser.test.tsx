@@ -126,7 +126,8 @@ it("reopens and clears recent searches", async () => {
   await userEvent.tab({ shift: true });
   await expect.element(search).toHaveFocus();
   await expect.element(threads).toHaveLength(2);
-  await userEvent.keyboard("{Tab}{Tab}{Tab}");
+  // The fork's Team workspace section adds its heading and four links before the threads.
+  await userEvent.keyboard("{Tab}".repeat(8));
   await expect.element(threads.first()).toHaveFocus();
 
   await search.click();

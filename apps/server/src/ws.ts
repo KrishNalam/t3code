@@ -5398,9 +5398,10 @@ export const layer = Layer.unwrap(
               ),
             ).pipe(
               // Handler-context reporters see only request defects, not server-wide defects.
-              Layer.provide(DefectReporter.layer),
+              // Merged with the fork's services because `pipe` loses its types after 20 steps.
               Layer.provide(
                 Layer.mergeAll(
+                  DefectReporter.layer,
                   Layer.succeed(TeamBoard.TeamBoard, teamBoard),
                   Layer.succeed(TeamAlerts.TeamAlerts, teamAlerts),
                   Layer.succeed(PersonalList.PersonalList, personalList),
