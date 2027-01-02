@@ -46,6 +46,8 @@ export const TeamIssue = Schema.Struct({
   status: TeamIssueStatus,
   /** The teammate a hand-in, block or `@name` note is waiting for. Older servers omit it. */
   asked: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
+  /** The event that last moved it or asked somebody, not just a note. Older servers omit it. */
+  movedBy: Schema.Number.pipe(Schema.withDecodingDefault(Effect.succeed(0))),
 });
 export type TeamIssue = typeof TeamIssue.Type;
 

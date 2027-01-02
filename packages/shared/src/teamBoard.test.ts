@@ -61,6 +61,7 @@ it("carries the review round trip and issue fields through Treehouse's own event
     assignee: "robin",
     status: "inProgress",
     asked: null,
+    movedBy: sentBack.events[0]!.id,
   });
   expect(sentBack.events[0]).toMatchObject({ kind: "fail", note: "Still silent offline" });
 
@@ -189,4 +190,14 @@ it("makes a rough idea an issue once, and never rewrites what someone is working
     status: "open",
   });
   expect(isRoughIdea(planned)).toBe(false);
+});
+
+it("says an issue moved when it changes state or somebody is asked, not for a note", () => {
+  const note = (text: string) => ({ type: "progress" as const, by: "robin", task: 1, text });
+  const moved = (...events: readonly ReturnType<typeof act>[]) =>
+    board("alex", ["alex", "robin"], [task, act("robin", "claim"), ...events]).issues[0]!.movedBy;
+  const claimed = moved();
+  expect(moved(note("Halfway"))).toBe(claimed);
+  expect(moved(note("@alex which color?"))).toBeGreaterThan(claimed);
+  expect(moved(act("robin", "submit", "Ready"))).toBeGreaterThan(claimed);
 });

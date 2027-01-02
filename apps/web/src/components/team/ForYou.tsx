@@ -3,7 +3,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
 import type { PersonalItem, TeamBoard, TeamBoardResult, TeamIssue } from "@t3tools/contracts/team";
-import { isOldApplication, seenKey } from "@t3tools/shared/forYou";
+import { isOldNews, seenKey } from "@t3tools/shared/forYou";
 import { itemsForLater } from "@t3tools/shared/personalList";
 import { concernsViewer, findTeamProject, teamQueue, teamUser } from "@t3tools/shared/teamBoard";
 import { useNavigate } from "@tanstack/react-router";
@@ -17,7 +17,6 @@ import { useEnvironments } from "../../state/environments";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
-import ChatMarkdown from "../ChatMarkdown";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
@@ -25,11 +24,17 @@ import { DreamReport } from "./DreamReport";
 import { type CardContent, ForYouGrid } from "./ForYouGrid";
 import type { ForYouCardId } from "./forYouLayout";
 import { GoalsCard, LaterCard, shortDay, type Suggestion, TodayCard } from "./PersonalCards";
-import { BriefSections, isCleared, type SeenItems, SeenSections, useSeenItems } from "./SeenRows";
+import {
+  BriefSections,
+  isCleared,
+  type SeenItems,
+  type SeenRow,
+  SeenSections,
+  useSeenItems,
+} from "./SeenRows";
 import { TeamAlertSettings } from "./TeamAlertSettings";
-import { ListRow } from "./SplitView";
 import { formatEventTime, splitTitle, STATUS, StatusDot, teamProjectNames } from "./teamDisplay";
-import { TeamUpdates } from "./TeamUpdates";
+import { UpdatesForYou } from "./TeamUpdates";
 
 const scheduledTasksAtom = environmentAtomList("team-scheduled-tasks", (environmentId) =>
   serverEnvironment.scheduledTasksLive({ environmentId, input: {} }),
@@ -63,7 +68,7 @@ export function ForYou({
   const applied = (briefing?.applications ?? []).map(({ date, company, role }) => ({
     key: seenKey("applied", date + company + role),
     label: company,
-    old: isOldApplication(date, day),
+    old: isOldNews(date, day),
     body: (
       <JobLine
         title={company}
@@ -80,11 +85,29 @@ export function ForYou({
 
   const showIssue = (issue: number) =>
     void navigate({ to: "/team", search: { view: "issues", issue } });
+  const issueRow = (issue: TeamIssue) => ({
+    issue,
+    // Back once it changes hands or state, or somebody is asked. A note alone doesn't.
+    key: `issue:${issue.id}:${issue.movedBy}`,
+    label: splitTitle(issue.title).heading,
+    body: (
+      <button
+        type="button"
+        onClick={() => showIssue(issue.id)}
+        className="flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2 py-0.5 text-left hover:bg-accent/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      >
+        <StatusDot issue={issue} />
+        <span className="line-clamp-2 min-w-0 flex-1 break-words" dir="auto">
+          {splitTitle(issue.title).heading}
+        </span>
+      </button>
+    ),
+  });
   const openThread = (environmentId: EnvironmentId, threadId: ThreadId) =>
     void navigate({ to: "/$environmentId/$threadId", params: { environmentId, threadId } });
   const openSchedule = () => void navigate({ to: "/settings/scheduled-tasks" });
 
-  const queue = board ? teamQueue(board) : [];
+  const queue = (board ? teamQueue(board) : []).map(issueRow);
   const agentsWork = (board?.issues ?? []).filter(
     (issue) =>
       issue.status === "inProgress" &&
@@ -101,11 +124,14 @@ export function ForYou({
   );
   const suggestions: readonly Suggestion[] = [
     // One is enough: the rest have their own card, and would leave no room for anything else.
-    ...queue.slice(0, 1).map((issue) => ({
-      title: splitTitle(issue.title).heading,
-      detail: `Waiting on you: #${issue.id}, ${STATUS[issue.status].label.toLowerCase()}`,
-      open: () => showIssue(issue.id),
-    })),
+    ...queue
+      .filter((row) => !isCleared(seen, row))
+      .slice(0, 1)
+      .map(({ issue }) => ({
+        title: splitTitle(issue.title).heading,
+        detail: `Waiting on you: #${issue.id}, ${STATUS[issue.status].label.toLowerCase()}`,
+        open: () => showIssue(issue.id),
+      })),
     ...toApply.map(({ company, role }) => ({ title: `Apply to ${company}`, detail: role })),
   ];
   const free = board
@@ -131,9 +157,9 @@ export function ForYou({
     if (latest) openThread(latest.environmentId, latest.id);
     else void navigate({ to: "/team", search: { view: "issues", project: name } });
   };
-  const issueCard = (issues: readonly TeamIssue[], empty: string): CardContent => ({
-    count: issues.length,
-    body: <IssueRows issues={issues} empty={empty} onOpen={(issue) => showIssue(issue.id)} />,
+  const issueCard = (issues: readonly SeenRow[], empty: string): CardContent => ({
+    count: issues.filter((row) => !isCleared(seen, row)).length,
+    body: <SeenSections seen={seen} empty={empty} sections={[{ title: "", rows: issues }]} />,
   });
 
   const content: Record<ForYouCardId, CardContent> = {
@@ -146,7 +172,14 @@ export function ForYou({
       accent: true,
       body: personal ? (
         <TodayCard {...personal} suggestions={suggestions}>
-          {briefing?.today ? <ChatMarkdown cwd={undefined} text={briefing.today} /> : null}
+          {briefing?.today ? (
+            <BriefSections
+              kind="today"
+              text={briefing.today}
+              seen={seen}
+              empty="You've been through today's note."
+            />
+          ) : null}
         </TodayCard>
       ) : (
         noList
@@ -158,8 +191,8 @@ export function ForYou({
     },
     goals: { body: personal ? <GoalsCard {...personal} /> : noList },
     waiting: issueCard(queue, "Nothing is waiting on you."),
-    agents: issueCard(agentsWork, "None of your agents are on an issue right now."),
-    free: issueCard(free, "No issues are free to claim."),
+    agents: issueCard(agentsWork.map(issueRow), "None of your agents are on an issue right now."),
+    free: issueCard(free.map(issueRow), "No issues are free to claim."),
     brief: {
       badge: daily?.task.lastRunStatus === "failed" ? <Badge variant="error">Failed</Badge> : null,
       body: (
@@ -257,6 +290,7 @@ export function ForYou({
           text={briefing.hackathons}
           seen={seen}
           empty="No hackathons coming up."
+          eventsOn={day}
         />
       ) : (
         <Hint>
@@ -311,11 +345,7 @@ export function ForYou({
         ) : null,
     },
     updates: {
-      body: board ? (
-        <div className="flex flex-col gap-4">
-          <TeamUpdates board={board} everyone={false} />
-        </div>
-      ) : null,
+      body: board ? <UpdatesForYou board={board} day={day} seen={seen} /> : null,
     },
   };
 
@@ -530,30 +560,6 @@ function Row({
         <div className={layout}>{inner}</div>
       )}
     </li>
-  );
-}
-
-function IssueRows({
-  issues,
-  empty,
-  onOpen,
-}: {
-  issues: readonly TeamIssue[];
-  empty: string;
-  onOpen: (issue: TeamIssue) => void;
-}) {
-  return (
-    <Rows empty={empty}>
-      {issues.map((issue) => (
-        <ListRow
-          key={issue.id}
-          wrap
-          leading={<StatusDot issue={issue} />}
-          title={splitTitle(issue.title).heading}
-          onClick={() => onOpen(issue)}
-        />
-      ))}
-    </Rows>
   );
 }
 

@@ -1,11 +1,11 @@
 /** What For you shows, and when it stops showing it. */
 
-/** Applications older than this have left For you by themselves. */
-const APPLIED_FOR_DAYS = 14;
+/** Applications and team updates older than this have left For you by themselves. */
+const NEWS_FOR_DAYS = 14;
 
 /** `date` and `today` as YYYY-MM-DD. */
-export const isOldApplication = (date: string, today: string) =>
-  Date.parse(today) - Date.parse(date) > APPLIED_FOR_DAYS * 86_400_000;
+export const isOldNews = (date: string, today: string) =>
+  Date.parse(today) - Date.parse(date) > NEWS_FOR_DAYS * 86_400_000;
 
 /** Names one thing on For you by what it says, so it comes back only when that changes. */
 export function seenKey(kind: string, text: string): string {
@@ -79,4 +79,81 @@ export function parseBrief(markdown: string): readonly BriefSection[] {
   return sections
     .map(({ title, items }) => ({ title, items: items.map((lines) => lines.join("\n")) }))
     .filter(({ items }) => items.length > 0);
+}
+
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const MONTH =
+  "(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\\b\\.?";
+const DAY = "\\d{1,2}(?:st|nd|rd|th)?\\b";
+const TO = "\\s*(?:[-\\u2013\\u2014,&/]|to|and|through|until)\\s*(?:and\\s+)?";
+const YEAR = "(20\\d\\d)\\b";
+/** `2026-11-14`. */
+const ISO_DATE = /\b(20\d\d)-(\d\d)-(\d\d)\b/g;
+/** `November 14, 2026`, `Nov 14–16, 2026`, `Jan 30 - Feb 1, 2027`, `November 2026`. */
+const MONTH_FIRST = new RegExp(
+  `\\b(${MONTH})(?:\\s*(${DAY})(?:${TO}(?:${MONTH}\\s*)?${DAY})*)?,?\\s+${YEAR}`,
+  "gi",
+);
+/** `14 November 2026`, `14–16 Nov 2026`, `30 January to 1 February 2027`. */
+const DAY_FIRST = new RegExp(
+  `\\b(?:${DAY}(?:\\s+${MONTH})?${TO})*${DAY}\\s+${MONTH},?\\s+${YEAR}`,
+  "gi",
+);
+/** Can't be placed, so it may still be ahead. Capitals only: "may" is mostly not a month. */
+const UNPLACED = new RegExp(`\\b(?:${MONTH}|TBA|TBD)`);
+/** Later than any day. */
+const SOME_DAY = "9999";
+
+const latest = (days: readonly string[]) => days.reduce((a, b) => (a > b ? a : b), "");
+
+const withoutLinks = (text: string) => text.replace(/https?:\/\/[^\s)>]+/g, " ");
+
+/** The last day a text speaks of, as YYYY-MM-DD, `SOME_DAY` when that is unclear, or "" for none. */
+function lastDay(text: string): string {
+  const days: string[] = [];
+  const place = (found: string, year: string) => {
+    // A range ends with its last month and its last day.
+    const words = found.slice(0, found.lastIndexOf(year)).toLowerCase();
+    const month = words.match(/[a-z]{3,}/g)?.findLast((word) => MONTHS.includes(word.slice(0, 3)));
+    const day = words.match(/\d{1,2}/g)?.at(-1) ?? "31";
+    const number = MONTHS.indexOf(month?.slice(0, 3) ?? "") + 1;
+    days.push(`${year}-${String(number).padStart(2, "0")}-${day.padStart(2, "0")}`);
+    return " ";
+  };
+  const rest = withoutLinks(text)
+    .replace(ISO_DATE, (date: string) => {
+      days.push(date);
+      return " ";
+    })
+    // First, or "1 December 2026" would be read as "December 2026".
+    .replace(DAY_FIRST, (found: string, year: string) => place(found, year))
+    .replace(MONTH_FIRST, (found: string, _month, _day, year: string) => place(found, year));
+  if (UNPLACED.test(rest)) days.push(SOME_DAY);
+  return latest(days);
+}
+
+/** `Date: November 14, 2026` and the like: it dates what it stands beside. */
+const isDateLine = (text: string) =>
+  lastDay(text) !== "" &&
+  !/[a-z]/i.test(
+    withoutLinks(text)
+      .replace(ISO_DATE, " ")
+      .replace(DAY_FIRST, " ")
+      .replace(MONTH_FIRST, " ")
+      .replace(
+        /\b(?:when|dates?|(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?)\b/gi,
+        " ",
+      ),
+  );
+
+/**
+ * Whether each item of a section about events is over: every day given for it, by itself or by its
+ * section, is before `today` (YYYY-MM-DD). Without a full date it stays.
+ */
+export function pastEvents({ title, items }: BriefSection, today: string): readonly boolean[] {
+  const section = latest([title, ...items.filter(isDateLine)].map(lastDay));
+  return items.map((item) => {
+    const last = latest([section, lastDay(item)]);
+    return last !== "" && last < today;
+  });
 }

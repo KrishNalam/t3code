@@ -1,5 +1,6 @@
 /* oxlint-disable t3code/no-untranslated-copy -- fork-only: catalog edits would conflict with every upstream sync */
 import type { TeamBoard, TeamEvent, TeamIssue, TeamProject } from "@t3tools/contracts/team";
+import { isOldNews, seenKey } from "@t3tools/shared/forYou";
 import { concernsViewer, isFollowed } from "@t3tools/shared/teamBoard";
 import { useNavigate } from "@tanstack/react-router";
 import { BoxIcon } from "lucide-react";
@@ -7,6 +8,7 @@ import { type ReactNode, useState } from "react";
 
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
+import { type SeenItems, SeenSections } from "./SeenRows";
 import { displayName, projectLabel, shortEventTime, splitTitle, StatusDot } from "./teamDisplay";
 
 const EVENT_LABELS: Record<TeamEvent["kind"], string> = {
@@ -26,6 +28,12 @@ const EVENT_LABELS: Record<TeamEvent["kind"], string> = {
 type Entry =
   | { readonly atMs: number; readonly issue: TeamIssue; readonly events: TeamEvent[] }
   | { readonly atMs: number; readonly project: TeamProject };
+
+const entryKey = (entry: Entry) =>
+  "issue" in entry ? `issue-${entry.issue.id}` : `project-${entry.project.name}`;
+
+// Canada writes dates as YYYY-MM-DD.
+const localDay = (atMs: number) => new Date(atMs).toLocaleDateString("en-CA");
 
 const dayKey = (atMs: number) => new Date(atMs).toDateString();
 
@@ -66,8 +74,39 @@ function updatesByDay(board: TeamBoard, everyone: boolean) {
   return Map.groupBy(entries, (entry) => dayKey(entry.atMs));
 }
 
+/** The viewer's updates on For you, where they leave once seen or after two weeks. */
+export function UpdatesForYou({
+  board,
+  day,
+  seen,
+}: {
+  board: TeamBoard;
+  /** Local day as YYYY-MM-DD. */
+  day: string;
+  seen: SeenItems;
+}) {
+  return (
+    <div className="@container/updates">
+      <SeenSections
+        seen={seen}
+        empty="Nothing new for you."
+        clearAll
+        sections={[...updatesByDay(board, false).values()].map((entries) => ({
+          title: dayTitle(entries[0]!.atMs),
+          rows: entries.map((entry) => ({
+            // Something new on the same issue that day brings it back.
+            key: seenKey("update", `${entryKey(entry)} ${entry.atMs}`),
+            label: "issue" in entry ? splitTitle(entry.issue.title).heading : entry.project.name,
+            old: isOldNews(localDay(entry.atMs), day),
+            body: <UpdateEntry board={board} entry={entry} everyone={false} />,
+          })),
+        }))}
+      />
+    </div>
+  );
+}
+
 export function TeamUpdates({ board, everyone }: { board: TeamBoard; everyone: boolean }) {
-  const navigate = useNavigate();
   const days = [...updatesByDay(board, everyone).values()];
   if (days.length === 0) {
     return <p className="text-sm text-muted-foreground">Nothing new for you yet.</p>;
@@ -80,44 +119,53 @@ export function TeamUpdates({ board, everyone }: { board: TeamBoard; everyone: b
             {dayTitle(entries[0]!.atMs)}
           </h2>
           <ul>
-            {entries.map((entry) => {
-              const isIssue = "issue" in entry;
-              return (
-                <li key={isIssue ? `issue-${entry.issue.id}` : `project-${entry.project.name}`}>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void navigate({
-                        to: "/team",
-                        search: isIssue
-                          ? {
-                              view: "issues",
-                              issue: entry.issue.id,
-                              ...(everyone ? { everyone } : {}),
-                            }
-                          : { view: "projects", project: entry.project.name },
-                      })
-                    }
-                    className="grid w-full cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring @4xl/updates:grid-cols-[auto_minmax(0,2fr)_minmax(0,3fr)_auto]"
-                  >
-                    {isIssue ? (
-                      <IssueEntry board={board} issue={entry.issue} events={entry.events} />
-                    ) : (
-                      <EntryCells
-                        leading={<BoxIcon aria-hidden className="size-2.5" />}
-                        title={entry.project.name}
-                        what={`${displayName(entry.project.owner, board.viewer)} updated this project`}
-                        atMs={entry.atMs}
-                      />
-                    )}
-                  </button>
-                </li>
-              );
-            })}
+            {entries.map((entry) => (
+              <li key={entryKey(entry)}>
+                <UpdateEntry board={board} entry={entry} everyone={everyone} />
+              </li>
+            ))}
           </ul>
         </section>
       ))}
     </div>
+  );
+}
+
+function UpdateEntry({
+  board,
+  entry,
+  everyone,
+}: {
+  board: TeamBoard;
+  entry: Entry;
+  everyone: boolean;
+}) {
+  const navigate = useNavigate();
+  const isIssue = "issue" in entry;
+  return (
+    <button
+      type="button"
+      onClick={() =>
+        void navigate({
+          to: "/team",
+          search: isIssue
+            ? { view: "issues", issue: entry.issue.id, ...(everyone ? { everyone } : {}) }
+            : { view: "projects", project: entry.project.name },
+        })
+      }
+      className="grid w-full cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring @4xl/updates:grid-cols-[auto_minmax(0,2fr)_minmax(0,3fr)_auto]"
+    >
+      {isIssue ? (
+        <IssueEntry board={board} issue={entry.issue} events={entry.events} />
+      ) : (
+        <EntryCells
+          leading={<BoxIcon aria-hidden className="size-2.5" />}
+          title={entry.project.name}
+          what={`${displayName(entry.project.owner, board.viewer)} updated this project`}
+          atMs={entry.atMs}
+        />
+      )}
+    </button>
   );
 }
 
