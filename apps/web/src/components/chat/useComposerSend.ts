@@ -277,7 +277,7 @@ interface ComposerSendInput {
   readonly threadDetailLoading: boolean;
   readonly activeEnvironmentUnavailable: boolean;
   readonly isSendBusy: boolean;
-  readonly sendQueuesBehindSetup: boolean;
+  readonly canQueueFollowUp: boolean;
   readonly isDraftHeroState: boolean;
   readonly panelAnimationsActive: boolean;
   readonly panelAnimationDurationMs: number;
@@ -300,6 +300,7 @@ interface ComposerSendInput {
   readonly onAdvanceActivePendingUserInput: PendingThreadRequests["onAdvanceActivePendingUserInput"];
   readonly onRespondToApproval: PendingThreadRequests["onRespondToApproval"];
   readonly beginLocalDispatch: LocalDispatchState["beginLocalDispatch"];
+  readonly confirmLocalDispatch: LocalDispatchState["confirmLocalDispatch"];
   readonly resetLocalDispatch: LocalDispatchState["resetLocalDispatch"];
   readonly beginWorktreeSetup: ReturnType<typeof useWorktreeSetup>["begin"];
   readonly captureDraftHeroComposerRect: () => void;
@@ -379,7 +380,7 @@ export function useComposerSend(input: ComposerSendInput) {
     threadDetailLoading,
     activeEnvironmentUnavailable,
     isSendBusy,
-    sendQueuesBehindSetup,
+    canQueueFollowUp,
     isDraftHeroState,
     panelAnimationsActive,
     panelAnimationDurationMs,
@@ -401,6 +402,7 @@ export function useComposerSend(input: ComposerSendInput) {
     onAdvanceActivePendingUserInput,
     onRespondToApproval: onRespondToApprovalStable,
     beginLocalDispatch,
+    confirmLocalDispatch,
     resetLocalDispatch,
     beginWorktreeSetup,
     captureDraftHeroComposerRect,
@@ -582,7 +584,7 @@ export function useComposerSend(input: ComposerSendInput) {
       notifyDirectAnnotationAttached();
       return;
     }
-    if ((isSendBusy && !sendQueuesBehindSetup) || sendInFlightRef.current) {
+    if ((isSendBusy && !canQueueFollowUp) || sendInFlightRef.current) {
       if (directAnnotation) {
         notifyDirectAnnotationAttached();
       } else if (
@@ -1153,7 +1155,7 @@ export function useComposerSend(input: ComposerSendInput) {
       shouldQueueBehindActiveRun,
     } = planComposerTurn({
       messageText: messageTextForSend,
-      sendQueuesBehindSetup,
+      sendQueuesBehindSetup: canQueueFollowUp,
       isServerThread,
       activeMessageCount,
       sendEnvMode,
@@ -1522,7 +1524,7 @@ export function useComposerSend(input: ComposerSendInput) {
         return;
       }
     }
-    if (sendQueuesBehindSetup) {
+    if (canQueueFollowUp) {
       setSetupQueueSendThreadKey(activeThreadKey);
     } else if (isCurrentRouteThread()) {
       beginLocalDispatch({
@@ -1743,7 +1745,7 @@ export function useComposerSend(input: ComposerSendInput) {
         : null;
       if (backgroundThreadRef) beginBackgroundDraftSubmissionByRef(backgroundThreadRef);
       const finishProjectCheck =
-        baseBranchForWorktree === undefined && !sendQueuesBehindSetup && isCurrentRouteThread()
+        baseBranchForWorktree === undefined && !canQueueFollowUp && isCurrentRouteThread()
           ? beginWorktreeSetup({ environmentId, threadId: threadIdForSend }, true)
           : undefined;
       const launch = startThreadTurn({
@@ -1802,6 +1804,19 @@ export function useComposerSend(input: ComposerSendInput) {
         failure = startResult;
       } else {
         turnStartSucceeded = true;
+        if (
+          isServerThread &&
+          activeMessageCount > 0 &&
+          !prepareWorktree &&
+          isCurrentRouteThread() &&
+          composerSendGenerationRef.current === sendGeneration
+        ) {
+          if (!canQueueFollowUp) resetLocalDispatch();
+          confirmLocalDispatch({
+            messageId: messageIdForSend,
+            sequence: startResult.value.sequence,
+          });
+        }
         const skillRefresh = skillReloadRefresh({
           prompt: trimmed,
           environmentId,
@@ -2036,7 +2051,7 @@ export function useComposerSend(input: ComposerSendInput) {
       setDockedDraftHeroThreadKey((currentThreadKey) =>
         currentThreadKey === activeThreadKey ? null : currentThreadKey,
       );
-      if (!sendQueuesBehindSetup && isCurrentRouteThread()) resetLocalDispatch();
+      if (!canQueueFollowUp && isCurrentRouteThread()) resetLocalDispatch();
     }
   };
 
