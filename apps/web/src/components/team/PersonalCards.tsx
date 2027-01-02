@@ -73,7 +73,7 @@ export function TodayCard({
     .filter(({ title }) => !items.some((item) => item.text === title))
     .slice(0, Math.max(0, FULL_DAY - open));
   return (
-    <div className="flex min-h-full flex-col gap-3">
+    <div className="flex flex-col gap-3">
       <h3 className="text-xl font-semibold tracking-tight text-balance">
         {open > 0
           ? `${open} to do today`

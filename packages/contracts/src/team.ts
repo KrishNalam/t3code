@@ -188,6 +188,8 @@ export const TeamBoardResult = Schema.Struct({
       ),
       hackathons: Schema.String,
       today: Schema.String,
+      /** One line for each entry, as `parseCalendar` reads them. Older servers omit it. */
+      calendar: Schema.optionalKey(Schema.String),
     }),
   ),
   /** Null when this account is on no team. */

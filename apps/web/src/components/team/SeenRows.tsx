@@ -94,8 +94,13 @@ export function SeenSections({
       {shown.map(({ title, rows }) => (
         <section key={`${title} ${rows[0]?.key}`} className="flex flex-col gap-1">
           {title ? (
-            <h4 className="text-xs font-medium text-muted-foreground" dir="auto">
-              {title}
+            <h4 className="flex items-baseline gap-2 border-b pb-1 text-sm font-medium">
+              <span className="min-w-0 break-words" dir="auto">
+                {title}
+              </span>
+              <span className="text-xs font-normal text-muted-foreground tabular-nums">
+                {rows.length}
+              </span>
             </h4>
           ) : null}
           <ul className="divide-y divide-border/60">
@@ -174,9 +179,39 @@ export function BriefSections({
         key: seenKey(kind, `${title} ${item}`),
         label: item.slice(0, 60),
         old: past[index] === true,
-        body: <ChatMarkdown cwd={undefined} text={item} />,
+        body: <BriefItem text={item} />,
       })),
     };
   });
   return <SeenSections sections={sections} seen={seen} empty={empty} />;
+}
+
+/** More than about four lines in a card. */
+const LONG_ITEM = 240;
+
+/** One line of a report. A long one shows its start until it is opened. */
+function BriefItem({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const long = text.length > LONG_ITEM || text.split("\n").length > 5;
+  const markdown = <ChatMarkdown cwd={undefined} text={text} />;
+  return long ? (
+    <div className="flex flex-col items-start gap-0.5">
+      <div className={cn("w-full", !open && "max-h-20 overflow-hidden mask-b-from-60%")}>
+        {markdown}
+      </div>
+      <MoreButton open={open} onToggle={() => setOpen(!open)} />
+    </div>
+  ) : (
+    markdown
+  );
+}
+
+export function MoreButton({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  return (
+    <span className="-ms-2 inline-flex">
+      <Button size="xs" variant="ghost-muted" aria-expanded={open} onClick={onToggle}>
+        {open ? "Show less" : "Show more"}
+      </Button>
+    </span>
+  );
 }

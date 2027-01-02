@@ -20,6 +20,7 @@ import { serverEnvironment } from "../../state/server";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
+import { CalendarCard } from "./CalendarCard";
 import { DreamReport } from "./DreamReport";
 import { type CardContent, ForYouGrid } from "./ForYouGrid";
 import type { ForYouCardId } from "./forYouLayout";
@@ -189,6 +190,7 @@ export function ForYou({
       body: personal ? <LaterCard {...personal} onShare={board ? onShare : null} /> : noList,
     },
     goals: { body: personal ? <GoalsCard {...personal} /> : noList },
+    calendar: { body: <CalendarCard text={briefing?.calendar ?? ""} day={day} /> },
     waiting: issueCard(queue, "Nothing is waiting on you."),
     agents: issueCard(agentsWork.map(issueRow), "None of your agents are on an issue right now."),
     free: issueCard(free.map(issueRow), "No issues are free to claim."),

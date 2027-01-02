@@ -1,6 +1,6 @@
 import { expect, it } from "vite-plus/test";
 
-import { parseBrief, pastEvents, seenKey } from "./forYou.ts";
+import { parseBrief, parseCalendar, pastEvents, seenKey, splitSummary } from "./forYou.ts";
 
 it("splits a report into parts without losing any of its text", () => {
   const report = `# Outbox brief
@@ -93,5 +93,40 @@ it.each([
 it("an event that is over leaves the undated ones beside it", () => {
   expect(left("## Hackathons\n- HackB 2026-12-01\n- HackC, no date yet")).toEqual([
     "HackC, no date yet",
+  ]);
+});
+
+it("shows the first sentence of a long summary and keeps the rest in labelled parts", () => {
+  expect(splitSummary("Settled 31 conversations. Moved one event.")).toEqual({
+    lead: "Settled 31 conversations. Moved one event.",
+    parts: [],
+  });
+  expect(
+    splitSummary(
+      `Checked and closed: Tried release 0.1.18-dream.2027 with made-up data. ${"It held up well. ".repeat(8)}Not tried: the undo button. Good to know: see https://example.com/a.\nTo fix: nothing.`,
+    ),
+  ).toEqual({
+    lead: "Checked and closed: Tried release 0.1.18-dream.2027 with made-up data.",
+    parts: [
+      { label: "", text: "It held up well. ".repeat(8).trim() },
+      { label: "Not tried", text: "the undo button." },
+      { label: "Good to know", text: "see https://example.com/a." },
+      { label: "To fix", text: "nothing." },
+    ],
+  });
+});
+
+it("reads calendar lines in order and ignores the rest", () => {
+  expect(
+    parseCalendar(`# Week 1
+- 2027-01-05 14:00-15:30 Study: limits
+- 2027-01-05 9:00 Lecture
+- 2027-01-04 Assignment 1 due
+- someday 10:00 Nothing
+- 2027-19-40 Not a day`),
+  ).toEqual([
+    { date: "2027-01-04", time: "", title: "Assignment 1 due" },
+    { date: "2027-01-05", time: "9:00", title: "Lecture" },
+    { date: "2027-01-05", time: "14:00-15:30", title: "Study: limits" },
   ]);
 });

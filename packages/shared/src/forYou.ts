@@ -89,6 +89,66 @@ export function parseBrief(markdown: string): readonly BriefSection[] {
     .filter(({ items }) => items.length > 0);
 }
 
+export interface SummaryPart {
+  /** What the text starts with before a colon, such as "Not tried", or empty. */
+  readonly label: string;
+  readonly text: string;
+}
+
+/** Short enough to read at a glance. */
+const LEAD_LENGTH = 160;
+const LABEL = "[A-Z][\\w' -]{2,28}:\\s";
+const BEFORE_LABEL = new RegExp(`(?<=[.!?)"]\\s+)(?=${LABEL})`);
+const LABELLED = new RegExp(`^(?=${LABEL})([^:]+):\\s+(.+)$`, "s");
+const FIRST_SENTENCE = /^(.+?[.!?])\s+(?=["'(]?[A-Z0-9])(.+)$/s;
+
+/** An agent's long answer as its first sentence, and the rest in parts that can wait. */
+export function splitSummary(summary: string): {
+  readonly lead: string;
+  readonly parts: readonly SummaryPart[];
+} {
+  const text = summary.trim();
+  if (text.length <= LEAD_LENGTH && !text.includes("\n")) return { lead: text, parts: [] };
+  const [first = "", ...others] = text
+    .split(/\n+/)
+    .flatMap((line) => line.split(BEFORE_LABEL))
+    .map((part) => part.trim())
+    .filter((part) => part !== "");
+  const [, lead = first, rest = ""] = FIRST_SENTENCE.exec(first) ?? [];
+  return {
+    lead,
+    parts: [
+      ...(rest ? [{ label: "", text: rest }] : []),
+      ...others.map((part) => {
+        const [, label = "", labelled = part] = LABELLED.exec(part) ?? [];
+        return { label, text: labelled };
+      }),
+    ],
+  };
+}
+
+export interface CalendarEntry {
+  /** YYYY-MM-DD. */
+  readonly date: string;
+  /** `14:00` or `14:00-15:30`, or empty for the whole day. */
+  readonly time: string;
+  readonly title: string;
+}
+
+const CALENDAR_LINE =
+  /^\s*[-*]\s+(\d{4}-\d{2}-\d{2})\s+(?:(\d{1,2}:\d{2}(?:\s*[-\u2013]\s*\d{1,2}:\d{2})?)\s+)?(.+?)\s*$/;
+
+/** Reads `- 2027-01-04 14:00-15:30 Study limits`, one line for each entry. Other lines are ignored. */
+export const parseCalendar = (markdown: string): readonly CalendarEntry[] => {
+  const entries = markdown.split(/\r?\n/).flatMap((line) => {
+    const [, date, time = "", title] = CALENDAR_LINE.exec(line) ?? [];
+    return date && title && !Number.isNaN(Date.parse(date)) ? [{ date, time, title }] : [];
+  });
+  const start = ({ date, time }: CalendarEntry) =>
+    `${date} ${time === "" ? "" : time.split(":")[0]!.padStart(2, "0") + time.slice(time.indexOf(":"))}`;
+  return entries.sort((a, b) => start(a).localeCompare(start(b)));
+};
+
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const MONTH =
   "(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\\b\\.?";

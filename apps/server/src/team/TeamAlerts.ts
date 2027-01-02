@@ -91,10 +91,11 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => ""),
     );
   const briefing = Effect.gen(function* () {
-    const [jobs, hackathons, today] = yield* Effect.all([
+    const [jobs, hackathons, today, calendar] = yield* Effect.all([
       note("job-applications.md"),
       note("hackathons.md"),
       note("today.md"),
+      note("calendar.md"),
     ]);
     const section = (heading: RegExp) => jobs.split(heading)[1]?.split(/^## /m)[0] ?? "";
     const applied = section(/^## .*?Applied\s*$/im);
@@ -113,7 +114,7 @@ const make = Effect.gen(function* () {
           ? [{ company, role: role ?? "", link: /https?:\/\/\S+/.exec(entry)?.[0] ?? null }]
           : [];
       });
-    return { applications, toApply, hackathons, today };
+    return { applications, toApply, hackathons, today, calendar };
   });
   /** The night's report, or nothing when no night has run or its file can't be read. */
   const dreaming = note("dreaming.json").pipe(
