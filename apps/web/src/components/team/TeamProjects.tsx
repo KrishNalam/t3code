@@ -1,7 +1,7 @@
 /* oxlint-disable t3code/no-untranslated-copy -- fork-only: catalog edits would conflict with every upstream sync */
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { TeamBoard, TeamProject } from "@t3tools/contracts/team";
-import { findTeamProject, teamProjectStage } from "@t3tools/shared/teamBoard";
+import { findTeamProject, teamContributors, teamProjectStage } from "@t3tools/shared/teamBoard";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
@@ -31,6 +31,7 @@ import {
   PROJECT_STAGE,
   splitTitle,
   StatusDot,
+  teamProjectNames,
 } from "./teamDisplay";
 import { teamEnvironment } from "./useTeamBoard";
 import { useTeamChat } from "./useTeamChat";
@@ -50,6 +51,35 @@ function audienceText(board: TeamBoard, audience: Audience): string {
   return audience === "personal" || others.length === 0
     ? "Only you"
     : `You and ${new Intl.ListFormat("en").format(others)}`;
+}
+
+const personName = (board: TeamBoard, user: string) => (user === board.viewer ? "You" : user);
+
+/** Who a project belongs to and who worked on it. `owner` is null while nobody has added it. */
+function ProjectPeople({
+  board,
+  project,
+  owner,
+}: {
+  board: TeamBoard;
+  project: string;
+  owner: string | null;
+}) {
+  const workers = teamContributors(board.issues, project).map(({ user }) =>
+    personName(board, user),
+  );
+  return (
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-0.5 text-xs">
+      <dt className="text-muted-foreground">Owner</dt>
+      <dd className="break-words">{owner === null ? "Nobody yet" : personName(board, owner)}</dd>
+      {workers.length > 0 ? (
+        <>
+          <dt className="text-muted-foreground">Worked on by</dt>
+          <dd className="break-words">{workers.join(", ")}</dd>
+        </>
+      ) : null}
+    </dl>
+  );
 }
 
 /** Switches one of the viewer's own projects between personal and the team in one click. */
@@ -134,6 +164,8 @@ export function TeamProjects({
       projects: shown.filter((project) => teamProjectStage(project) === "notStarted"),
     },
   ].filter(({ projects }) => projects.length > 0);
+  const unlisted = teamProjectNames(board).filter((name) => !findTeamProject(board.projects, name));
+  const shownUnlisted = audience === "team" ? unlisted : [];
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4">
       <div className="flex flex-wrap items-center gap-3">
@@ -147,13 +179,13 @@ export function TeamProjects({
           }}
         >
           <Toggle value="personal">{`Personal · ${seenBy("personal").length}`}</Toggle>
-          <Toggle value="team">{`Team · ${seenBy("team").length}`}</Toggle>
+          <Toggle value="team">{`Team · ${seenBy("team").length + unlisted.length}`}</Toggle>
         </ToggleGroup>
         <p className="text-sm text-muted-foreground">
           {`Who can see these: ${audienceText(board, audience)}`}
         </p>
       </div>
-      {groups.length === 0 ? (
+      {groups.length === 0 && shownUnlisted.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           No projects here yet. Add one, or move one here from the other group.
         </p>
@@ -178,6 +210,36 @@ export function TeamProjects({
           </section>
         ))
       )}
+      {shownUnlisted.length > 0 ? (
+        <section className="flex flex-col gap-2">
+          <h2 className="text-sm font-medium">{`Only in ideas · ${shownUnlisted.length}`}</h2>
+          <p className="text-sm text-muted-foreground">
+            The team has ideas for these, but nobody has added them as a project yet.
+          </p>
+          <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-3">
+            {shownUnlisted.map((name) => (
+              <li
+                key={name}
+                className="relative flex flex-col gap-2 rounded-lg border border-dashed p-4 text-sm hover:bg-accent/50"
+              >
+                <h3 className="min-w-0 break-words font-medium" dir="auto">
+                  <CardButton
+                    onClick={() =>
+                      void navigate({
+                        to: "/team",
+                        search: { view: "issues", project: name, everyone: true },
+                      })
+                    }
+                  >
+                    {name}
+                  </CardButton>
+                </h3>
+                <ProjectPeople board={board} project={name} owner={null} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       <Dialog open={chosen !== undefined} onOpenChange={(open) => !open && show(null)}>
         <DialogPopup>
           {chosen ? (
@@ -200,6 +262,19 @@ export function TeamProjects({
   );
 }
 
+/** Makes the whole card around it clickable. */
+function CardButton({ onClick, children }: { onClick: () => void; children: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="cursor-pointer text-start after:absolute after:inset-0 after:rounded-lg focus-visible:outline-hidden focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
+    >
+      {children}
+    </button>
+  );
+}
+
 function ProjectCard({
   project,
   board,
@@ -214,21 +289,11 @@ function ProjectCard({
   const { setUpProject } = useTeamChat(environmentId);
   const stage = teamProjectStage(project);
   const open = openIssues(board, project).length;
-  const facts = [
-    project.owner === board.viewer ? null : `By ${project.owner}`,
-    open > 0 ? `${open} open ${open === 1 ? "idea" : "ideas"}` : null,
-  ].filter(Boolean);
   return (
     <li className="relative flex flex-col gap-2 rounded-lg border p-4 text-sm hover:bg-accent/50">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="min-w-0 break-words font-medium" dir="auto">
-          <button
-            type="button"
-            onClick={onOpen}
-            className="cursor-pointer text-start after:absolute after:inset-0 after:rounded-lg focus-visible:outline-hidden focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
-          >
-            {project.name}
-          </button>
+          <CardButton onClick={onOpen}>{project.name}</CardButton>
         </h3>
         {stage === "notStarted" ? null : (
           <Badge variant={PROJECT_STAGE[stage].variant}>
@@ -247,8 +312,13 @@ function ProjectCard({
           {project.about}
         </p>
       ) : null}
-      {facts.length > 0 ? (
-        <p className="text-xs text-muted-foreground">{facts.join(" · ")}</p>
+      {project.private ? null : (
+        <ProjectPeople board={board} project={project.name} owner={project.owner} />
+      )}
+      {open > 0 ? (
+        <p className="text-xs text-muted-foreground">
+          {`${open} open ${open === 1 ? "idea" : "ideas"}`}
+        </p>
       ) : null}
       {project.link ? (
         <span className="relative max-w-full self-start truncate text-xs text-muted-foreground">
@@ -294,6 +364,7 @@ function ProjectDetail({
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const issues = openIssues(board, project);
+  const workers = project.private ? [] : teamContributors(board.issues, project.name);
   const mine = project.owner === board.viewer;
   const stage = teamProjectStage(project);
   return (
@@ -304,7 +375,7 @@ function ProjectDetail({
           <Badge variant={PROJECT_STAGE[stage].variant}>
             {project.version || PROJECT_STAGE[stage].label}
           </Badge>
-          {[project.kind, `By ${mine ? "you" : project.owner}`].filter(Boolean).join(" · ")}
+          {project.kind}
         </p>
       </DialogHeader>
       <DialogPanel>
@@ -320,6 +391,26 @@ function ProjectDetail({
               <MoveProject project={project} board={board} environmentId={environmentId} />
             </span>
           </DetailSection>
+          <DetailSection title="Owner">{personName(board, project.owner)}</DetailSection>
+          {workers.length > 0 ? (
+            <DetailSection title="Who worked on it">
+              <ul className="flex flex-col gap-1">
+                {workers.map(({ user, finished, working }) => (
+                  <li key={user} className="flex flex-wrap justify-between gap-x-4">
+                    <span className="min-w-0 break-words">{personName(board, user)}</span>
+                    <span className="text-muted-foreground">
+                      {[
+                        finished > 0 ? `${finished} finished` : null,
+                        working > 0 ? `${working} still open` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </DetailSection>
+          ) : null}
           {project.link ? (
             <DetailSection title="Where it is">
               <LinkOrPath value={project.link} />

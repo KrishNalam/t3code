@@ -246,6 +246,39 @@ export function findTeamProject(
   return projects.find((project) => projectKey(project.name) === projectKey(name));
 }
 
+export interface TeamContributor {
+  readonly user: string;
+  readonly finished: number;
+  readonly working: number;
+}
+
+/**
+ * Who took on a project's issues, themselves or through their agents, most finished first. Adding
+ * or checking an issue isn't working on it.
+ */
+export function teamContributors(
+  issues: readonly TeamIssue[],
+  project: string,
+): readonly TeamContributor[] {
+  const people = new Map<string, TeamContributor>();
+  for (const { assignee, status, project: name } of issues) {
+    if (assignee === null || status === "assigned" || projectKey(name) !== projectKey(project)) {
+      continue;
+    }
+    const user = teamUser(assignee);
+    const { finished, working } = people.get(user) ?? { finished: 0, working: 0 };
+    people.set(
+      user,
+      status === "done"
+        ? { user, finished: finished + 1, working }
+        : { user, finished, working: working + 1 },
+    );
+  }
+  return [...people.values()].sort(
+    (a, b) => b.finished - a.finished || b.working - a.working || a.user.localeCompare(b.user),
+  );
+}
+
 /** Nothing to open means it isn't started; only a stable version can be set up by others. */
 export function teamProjectStage({
   link,
