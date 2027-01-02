@@ -97,7 +97,7 @@ export interface SummaryPart {
 
 /** Short enough to read at a glance. */
 const LEAD_LENGTH = 160;
-const LABEL = "[A-Z][\\w' -]{2,28}:\\s";
+const LABEL = "[A-Z][\\w' -]{2,40}:\\s";
 const BEFORE_LABEL = new RegExp(`(?<=[.!?)"]\\s+)(?=${LABEL})`);
 const LABELLED = new RegExp(`^(?=${LABEL})([^:]+):\\s+(.+)$`, "s");
 const FIRST_SENTENCE = /^(.+?[.!?])\s+(?=["'(]?[A-Z0-9])(.+)$/s;
