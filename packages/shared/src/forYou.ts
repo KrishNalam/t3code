@@ -1,4 +1,5 @@
 /** What For you shows, and when it stops showing it. */
+import type { TeamIssue } from "@t3tools/contracts/team";
 
 /** Applications and team updates older than this have left For you by themselves. */
 const NEWS_FOR_DAYS = 14;
@@ -18,6 +19,13 @@ export function seenKey(kind: string, text: string): string {
   }
   return `${kind}:${(high >>> 0).toString(36)}-${(low >>> 0).toString(36)}`;
 }
+
+/**
+ * An issue comes back once it changes hands or state, or somebody is asked. A note alone doesn't
+ * bring it back.
+ */
+export const issueSeenKey = ({ id, movedBy }: Pick<TeamIssue, "id" | "movedBy">) =>
+  `issue:${id}:${movedBy}`;
 
 export interface BriefSection {
   /** Empty for what comes before the first heading. */

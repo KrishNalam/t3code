@@ -1,4 +1,5 @@
 /* oxlint-disable t3code/no-untranslated-copy -- fork-only: catalog edits would conflict with every upstream sync */
+import { issueSeenKey } from "@t3tools/shared/forYou";
 import { concernsViewer, nestTeamSteps, teamQueue } from "@t3tools/shared/teamBoard";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { BoxIcon, HistoryIcon, InboxIcon, LightbulbIcon } from "lucide-react";
@@ -27,7 +28,9 @@ const ITEMS = [
 export function SidebarTeamSection({ hidden }: { hidden: boolean }) {
   const navigate = useNavigate();
   const { isMobile, setOpenMobile } = useSidebarMobile();
-  const board = useTeamBoard().query.data?.board ?? null;
+  const result = useTeamBoard().query.data;
+  const board = result?.board ?? null;
+  const seen = new Set(result?.seen);
   useTeamAlertPopups(board);
   const [expanded, setExpanded] = useLocalStorage("t3code.teamSection", true, Schema.Boolean);
   const activeView = useLocation({
@@ -36,7 +39,7 @@ export function SidebarTeamSection({ hidden }: { hidden: boolean }) {
   });
   const counts: Partial<Record<TeamView, number>> = board
     ? {
-        you: teamQueue(board).length,
+        you: teamQueue(board).filter((issue) => !seen.has(issueSeenKey(issue))).length,
         issues: nestTeamSteps(
           board.issues.filter((issue) => issue.status !== "done" && concernsViewer(issue, board)),
         ).main.length,

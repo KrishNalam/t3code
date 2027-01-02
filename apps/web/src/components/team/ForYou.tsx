@@ -3,7 +3,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
 import type { PersonalItem, TeamBoard, TeamBoardResult, TeamIssue } from "@t3tools/contracts/team";
-import { isOldNews, seenKey } from "@t3tools/shared/forYou";
+import { isOldNews, issueSeenKey, seenKey } from "@t3tools/shared/forYou";
 import { itemsForLater } from "@t3tools/shared/personalList";
 import { concernsViewer, findTeamProject, teamQueue, teamUser } from "@t3tools/shared/teamBoard";
 import { useNavigate } from "@tanstack/react-router";
@@ -87,8 +87,7 @@ export function ForYou({
     void navigate({ to: "/team", search: { view: "issues", issue } });
   const issueRow = (issue: TeamIssue) => ({
     issue,
-    // Back once it changes hands or state, or somebody is asked. A note alone doesn't.
-    key: `issue:${issue.id}:${issue.movedBy}`,
+    key: issueSeenKey(issue),
     label: splitTitle(issue.title).heading,
     body: (
       <button
