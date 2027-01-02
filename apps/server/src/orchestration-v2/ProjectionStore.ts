@@ -11228,16 +11228,23 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       fields,
       filter,
     ) =>
-      sql.withTransaction(readCanonicalProjection(threadId, undefined, fields, filter)).pipe(
-        Effect.map(
-          (projection) =>
-            Object.fromEntries([
-              ["thread", projection.thread],
-              ...fields.map((field) => [field, projection[field]]),
-            ]) as ProjectionRecords<(typeof fields)[number]>,
-        ),
-        Effect.mapError(controlReadError(threadId)),
-      );
+      // One SELECT is already a snapshot. The caller's transaction, if any, still
+      // owns this read. Keep filters on the canonical path for their extra lookups.
+      fields.length === 0 && filter === undefined
+        ? getThread(threadId).pipe(
+            Effect.map((thread) => ({ thread }) as ProjectionRecords<(typeof fields)[number]>),
+            Effect.mapError(controlReadError(threadId)),
+          )
+        : sql.withTransaction(readCanonicalProjection(threadId, undefined, fields, filter)).pipe(
+            Effect.map(
+              (projection) =>
+                Object.fromEntries([
+                  ["thread", projection.thread],
+                  ...fields.map((field) => [field, projection[field]]),
+                ]) as ProjectionRecords<(typeof fields)[number]>,
+            ),
+            Effect.mapError(controlReadError(threadId)),
+          );
 
     const getRunProviderRecords: ProjectionStoreV2Shape["getRunProviderRecords"] = Effect.fn(
       "ProjectionStore.getRunProviderRecords",
@@ -11574,9 +11581,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
     )(
       function* (threadId: ThreadId, seen: ReadonlySet<ThreadId>, includeAttempts = false) {
         // Independent reads go to the worker together instead of one round trip each.
-        const [{ thread }, runs, attempts, [packed]] = yield* Effect.all(
+        const [thread, runs, attempts, [packed]] = yield* Effect.all(
           [
-            readCanonicalProjection(threadId, undefined, []),
+            getThread(threadId),
             // A fork reads a rolled-back run with a cancelled attempt as cancelled, so both need startedAt.
             sql<TimelineIndexRun>`
               SELECT run_id AS id, status, ordinal,

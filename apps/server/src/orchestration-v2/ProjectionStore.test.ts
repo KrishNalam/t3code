@@ -614,6 +614,10 @@ it.effect("routes full projection reads to readers and retains uncommitted write
           (yield* store.getThreadProjection(threadId)).thread.title,
           "Uncommitted title",
         );
+        assert.equal(
+          (yield* store.getThreadRecords(threadId, [])).thread.title,
+          "Uncommitted title",
+        );
       }),
     );
   }).pipe(
@@ -15931,6 +15935,8 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       const store = yield* ProjectionStore.ProjectionStoreV2;
       const sql = yield* SqlClient.SqlClient;
       const threadId = ThreadId.make("thread:column-only-touch");
+      const missing = yield* store.getThreadRecords(threadId, []).pipe(Effect.flip);
+      assert.equal(missing._tag, "ProjectionStoreThreadNotFoundError");
       const createdAt = DateTime.makeUnsafe("2026-12-01T00:00:00.000Z");
       const touchedAt = DateTime.makeUnsafe("2026-12-01T00:05:00.000Z");
       yield* store.apply(
@@ -15952,10 +15958,9 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       const touchedIso = DateTime.formatIso(touchedAt);
       assert.strictEqual(after?.updated_at, touchedIso);
       assert.strictEqual(after?.payload_json, before?.payload_json);
-      assert.strictEqual(
-        DateTime.formatIso((yield* store.getThread(threadId)).updatedAt),
-        touchedIso,
-      );
+      const thread = yield* store.getThread(threadId);
+      assert.strictEqual(DateTime.formatIso(thread.updatedAt), touchedIso);
+      assert.deepEqual(yield* store.getThreadRecords(threadId, []), { thread });
       assert.strictEqual(
         DateTime.formatIso(
           (yield* store.getShellSnapshot({ threadIds: [threadId] })).threads[0]!.updatedAt,
